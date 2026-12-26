@@ -1,0 +1,101 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/SJasonP/LocalMonitor/internal/core"
+	"github.com/SJasonP/LocalMonitor/internal/modules/clash"
+	"github.com/SJasonP/LocalMonitor/web"
+)
+
+func resolveProjectDir(flagDir string) string {
+	if flagDir != "" {
+		if abs, err := filepath.Abs(flagDir); err == nil {
+			return abs
+		}
+		return flagDir
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(filepath.Join(wd, "config.default.json")); err == nil {
+			return wd
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		parent := filepath.Dir(dir)
+		if _, err := os.Stat(filepath.Join(parent, "config.default.json")); err == nil {
+			return parent
+		}
+		return dir
+	}
+	return "."
+}
+
+func main() {
+	dirFlag := flag.String("dir", "", "project root directory (defaults to CWD or binary parent)")
+	flag.Parse()
+
+	projectDir := resolveProjectDir(*dirFlag)
+	cfgStore := core.NewConfigStore(projectDir)
+	cfg := cfgStore.Load()
+
+	dbPath := filepath.Join(projectDir, "data", "traffic.db")
+	db, err := core.OpenDB(dbPath)
+	if err != nil {
+		log.Fatalf("failed to open sqlite db %s: %v", dbPath, err)
+	}
+	defer db.Close()
+
+	registry := core.NewRegistry()
+	clashMod, err := clash.NewModule(db, cfgStore)
+	if err != nil {
+		log.Fatalf("failed to init clash module: %v", err)
+	}
+	registry.Register(clashMod)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if err := registry.StartAll(ctx); err != nil {
+		log.Fatalf("failed to start modules: %v", err)
+	}
+
+	webFS, err := web.DistFS()
+	if err != nil {
+		log.Printf("warning: embedded web dist unavailable: %v", err)
+	}
+
+	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
+	srv := core.NewHTTPServer(addr, registry, webFS)
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("LocalMonitor listening on http://%s (dir=%s)", addr, projectDir)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		log.Println("Shutting down LocalMonitor...")
+	case err := <-errCh:
+		log.Printf("HTTP server error: %v", err)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	registry.StopAll(shutdownCtx)
+	log.Println("LocalMonitor exited cleanly")
+}
