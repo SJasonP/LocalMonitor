@@ -1,0 +1,281 @@
+/* Typed API client & formatting helpers for LocalMonitor */
+
+const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
+const KIB = 1024;
+
+export function formatBytes(bytes: number | undefined | null): string {
+  const n = Number(bytes) || 0;
+  const abs = Math.abs(n);
+  if (abs >= GIB) return `${(n / GIB).toFixed(2)} GB`;
+  if (abs >= MIB) return `${(n / MIB).toFixed(abs >= 100 * MIB ? 1 : 2)} MB`;
+  if (abs >= KIB) return `${(n / KIB).toFixed(abs >= 100 * KIB ? 0 : 1)} KB`;
+  return `${Math.round(n)} B`;
+}
+
+export function formatBytesShort(bytes: number | undefined | null): string {
+  const n = Number(bytes) || 0;
+  if (n >= GIB) return `${(n / GIB).toFixed(n >= 10 * GIB ? 0 : 1)}G`;
+  if (n >= MIB) return `${(n / MIB).toFixed(n >= 100 * MIB ? 0 : 1)}M`;
+  if (n >= KIB) return `${Math.round(n / KIB)}K`;
+  return n > 0 ? `${Math.round(n)}B` : '0';
+}
+
+export function formatPct(pct: number | undefined | null): string {
+  const n = Number(pct) || 0;
+  if (n === 0) return '0%';
+  if (n < 0.1) return '<0.1%';
+  return `${n.toFixed(n >= 10 ? 1 : 2)}%`;
+}
+
+export function formatTime(iso: string | undefined | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const pad = (x: number) => String(x).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+async function getJson<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
+  const url = new URL(path, window.location.origin);
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') {
+      url.searchParams.set(k, String(v));
+    }
+  });
+  const resp = await fetch(url.toString(), { cache: 'no-store' });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.error || `请求失败 (${resp.status})`);
+  }
+  return data as T;
+}
+
+async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const resp = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.error || `提交失败 (${resp.status})`);
+  }
+  return data as T;
+}
+
+export interface ModuleMeta {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface AuditSummary {
+  kernel_upload_bytes: number;
+  kernel_download_bytes: number;
+  kernel_total_bytes: number;
+  observed_upload_bytes: number;
+  observed_download_bytes: number;
+  observed_total_bytes: number;
+  unattributed_bytes: number;
+  coverage_pct: number;
+  core_resets: number;
+  sampling_gaps: number;
+}
+
+export interface OverviewData {
+  cycle: {
+    cycle_id: string;
+    start_date: string;
+    end_date: string;
+    total_days: number;
+    elapsed_days: number;
+    days_remaining: number;
+    reset_day: number;
+  };
+  range: { key: string; label: string; start_date: string; end_date: string; total_days: number };
+  quota: {
+    target_chain: string;
+    cap_gb: number;
+    target_gb: number;
+    cap_bytes: number;
+    target_bytes: number;
+    tracked_bytes: number;
+    offset_bytes: number;
+    total_used_bytes: number;
+    remaining_target_bytes: number;
+    remaining_cap_bytes: number;
+    pct_of_target: number;
+    pct_of_cap: number;
+    daily_avg_bytes: number;
+    safe_daily_budget_bytes: number;
+    remaining_daily_budget_bytes: number;
+    projected_cycle_bytes: number;
+    pace_status: string;
+  };
+  range_summary: {
+    upload_bytes: number;
+    download_bytes: number;
+    total_bytes: number;
+    conn_count: number;
+    unique_apps: number;
+    unique_domains: number;
+  };
+  today: {
+    date: string;
+    upload_bytes: number;
+    download_bytes: number;
+    total_bytes: number;
+    conn_count: number;
+    top_app: { app_name: string; total_bytes: number } | null;
+    top_domain: { host: string; total_bytes: number } | null;
+  };
+  live: {
+    connected: boolean;
+    mihomo_version: string;
+    active_conns: number;
+    active_target_conns: number;
+    last_poll_at: string;
+    error_msg: string;
+  };
+  audit: AuditSummary;
+  groups: string[];
+}
+
+export interface DailySeriesData {
+  safe_daily_budget_bytes: number;
+  days: Array<{
+    date: string;
+    upload_bytes: number;
+    download_bytes: number;
+    total_bytes: number;
+    conn_count: number;
+    is_future: boolean;
+    is_today: boolean;
+  }>;
+}
+
+export interface HourlySeriesData {
+  date: string;
+  hours: Array<{
+    hour: string;
+    hour_num: number;
+    upload_bytes: number;
+    download_bytes: number;
+    total_bytes: number;
+    conn_count: number;
+  }>;
+}
+
+export interface AppRankItem {
+  app_name: string;
+  upload_bytes: number;
+  download_bytes: number;
+  total_bytes: number;
+  conn_count: number;
+  share_pct: number;
+  top_domain: string;
+}
+
+export interface DomainRankItem {
+  host: string;
+  upload_bytes: number;
+  download_bytes: number;
+  total_bytes: number;
+  conn_count: number;
+  share_pct: number;
+  top_app: string;
+  top_rule: string;
+  subdomain_count: number;
+  grouped_root: boolean;
+}
+
+export interface RuleRankItem {
+  rule: string;
+  raw_rule: string;
+  rule_payload: string;
+  upload_bytes: number;
+  download_bytes: number;
+  total_bytes: number;
+  conn_count: number;
+  share_pct: number;
+  top_app: string;
+  top_domain: string;
+}
+
+export interface ConnectionRow {
+  id: string;
+  last_seen: string;
+  closed_at: string | null;
+  app_name: string;
+  process: string;
+  process_path: string;
+  effective_host: string;
+  destination_ip: string;
+  destination_port: string;
+  network: string;
+  proxy_group: string;
+  proxy_node: string;
+  rule: string;
+  rule_payload: string;
+  upload_bytes: number;
+  download_bytes: number;
+  total_bytes: number;
+}
+
+export interface DrilldownData {
+  kind: string;
+  value: string;
+  payload: string;
+  range: string;
+  upload_bytes: number;
+  download_bytes: number;
+  total_bytes: number;
+  conn_count: number;
+  by_app: Array<{ label: string; total_bytes: number; share_pct: number }>;
+  by_domain: Array<{ label: string; total_bytes: number; share_pct: number }>;
+  by_rule: Array<{ rule: string; rule_payload: string; total_bytes: number; share_pct: number }>;
+  processes: Array<{ process: string; process_path: string; total_bytes: number }>;
+}
+
+export interface SettingsData {
+  config: {
+    target_chain: string;
+    billing_reset_day: number;
+    monthly_cap_gb: number;
+    monthly_target_gb: number;
+  };
+  cycle: { start_date: string; end_date: string };
+  cycle_offset: { offset_gb: number; note: string };
+}
+
+export const api = {
+  fetchModules: () => getJson<{ modules: ModuleMeta[] }>('/api/modules'),
+  fetchOverview: (range: string, scope: string) => getJson<OverviewData>('/api/overview', { range, scope }),
+  fetchDaily: (range: string, scope: string) => getJson<DailySeriesData>('/api/daily', { range, scope }),
+  fetchHourly: (date: string, scope: string) => getJson<HourlySeriesData>('/api/hourly', { date, scope }),
+  fetchApps: (range: string, scope: string, limit = 20) =>
+    getJson<{ items: AppRankItem[] }>('/api/apps', { range, scope, limit }),
+  fetchDomains: (range: string, scope: string, limit = 30, groupRoot = false) =>
+    getJson<{ group_root: boolean; items: DomainRankItem[] }>('/api/domains', {
+      range,
+      scope,
+      limit,
+      group_root: groupRoot ? 1 : 0,
+    }),
+  fetchRules: (range: string, scope: string, limit = 20) =>
+    getJson<{ items: RuleRankItem[] }>('/api/rules', { range, scope, limit }),
+  fetchDrilldown: (params: Record<string, string>) => getJson<DrilldownData>('/api/drilldown', params),
+  fetchConnections: (params: Record<string, string | number>) =>
+    getJson<{ total: number; limit: number; offset: number; items: ConnectionRow[] }>('/api/connections', params),
+  fetchSettings: () => getJson<SettingsData>('/api/settings'),
+  saveSettings: (payload: Record<string, unknown>) => postJson<SettingsData>('/api/settings', payload),
+  buildExportUrl: (kind: string, range: string, scope: string, groupRoot: boolean) => {
+    const url = new URL('/api/export.csv', window.location.origin);
+    url.searchParams.set('kind', kind);
+    url.searchParams.set('range', range);
+    url.searchParams.set('scope', scope);
+    if (groupRoot) url.searchParams.set('group_root', '1');
+    return url.toString();
+  },
+};
