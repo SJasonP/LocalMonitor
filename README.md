@@ -28,6 +28,15 @@
 - **存储体积与基数防护**：SQLite 设有 `max_page_count` 上限，并对单日独立域名基数设上限（超出归并入 `__other__`），避免异常随机子域名撑爆数据库。
 - **自动多路径发现**：优先连接当前用户的 Clash Verge Rev Service Unix Socket，并自动兜底探测 `/tmp/verge/verge-mihomo.sock`、`config.yaml` / `clash-verge.yaml` 与 HTTP Controller。
 
+### 2. Codex 自动续跑与限额观测（`internal/modules/codex`）
+
+针对 ChatGPT Plus / Codex 的 5 小时滚动限额与周限额重置场景，提供纯本地限额状态观测与双模式自动续跑：
+
+- **实时限额快照与会话发现**：只读解析 `~/.codex/state_*.sqlite` 与会话 rollout 日志，展示 5 小时 / 周限额已用比例、官方精确 `resets_at` 重置时间以及近期活跃会话列表。
+- **智能模式（Smart Mode）**：持续监听选定会话，自动识别限额触发事件并按官方 `resets_at + 缓冲秒数` 排程；触发前执行二次安全校验（若用户已人工恢复新回合则自动跳过，fail-closed 防重复发送），可选续跑后继续监听下一轮限额。
+- **手动定时模式（Manual Mode）**：指定任意会话 Thread UUID、精确触发时间（支持一键填入 5h 重置后 +1 分钟）与续跑消息，到点单次精准执行。
+- **官方通道精准投递**：直接调用本机 `codex queue --thread <UUID> --message <TEXT> --resume` 投递到原对话，无需模拟键鼠点击，macOS / Windows 通用。
+
 ## 快速使用
 
 - **打开 Web UI**：浏览器访问 `http://127.0.0.1:19097`
@@ -68,7 +77,8 @@ LocalMonitor/
 ├── internal/
 │   ├── core/                 # 平台核心：Module 接口、配置管理、账期计算、SQLite、HTTP 服务
 │   └── modules/
-│       └── clash/            # Clash 流量监控模块（采集、对账、统计、主域名归并、API、单测）
+│       ├── clash/            # Clash 流量监控模块（采集、对账、统计、主域名归并、API、单测）
+│       └── codex/            # Codex 限额观测与自动续跑模块（智能/手动双模式、防重校验、API、单测）
 ├── web/                      # React + TypeScript + Vite + ECharts 前端（embed.go 嵌入二进制）
 ├── config.default.json       # 默认配置（端口、预算、重置日、采样周期等）
 ├── scripts/
