@@ -15,6 +15,7 @@ import (
 
 	"github.com/SJasonP/LocalMonitor/internal/core"
 	"github.com/SJasonP/LocalMonitor/internal/modules/clash"
+	"github.com/SJasonP/LocalMonitor/internal/modules/codex"
 	"github.com/SJasonP/LocalMonitor/web"
 )
 
@@ -62,6 +63,12 @@ func main() {
 		log.Fatalf("failed to init clash module: %v", err)
 	}
 	registry.Register(clashMod)
+
+	codexMod, err := codex.NewModule(db)
+	if err != nil {
+		log.Fatalf("failed to init codex module: %v", err)
+	}
+	registry.Register(codexMod)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
