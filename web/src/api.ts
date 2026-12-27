@@ -249,6 +249,77 @@ export interface SettingsData {
   cycle_offset: { offset_gb: number; note: string };
 }
 
+export interface CodexRateLimitWindow {
+  used_percent: number;
+  window_minutes: number;
+  resets_at: number;
+  resets_at_iso?: string;
+}
+
+export interface CodexRateLimits {
+  limit_id: string;
+  captured_at: string;
+  primary?: CodexRateLimitWindow;
+  secondary?: CodexRateLimitWindow;
+}
+
+export interface CodexSession {
+  id: string;
+  title: string;
+  cwd: string;
+  updated_at: number;
+  updated_at_iso: string;
+  hit_usage_limit: boolean;
+  last_event_at?: string;
+  last_error?: string;
+  rate_limits?: CodexRateLimits;
+}
+
+export interface CodexTask {
+  id: string;
+  mode: 'smart' | 'manual';
+  thread_id: string;
+  thread_title: string;
+  thread_cwd: string;
+  message: string;
+  scheduled_at: string;
+  buffer_sec: number;
+  auto_rewatch: boolean;
+  status: string;
+  last_status_note: string;
+  created_at: string;
+  executed_at: string;
+}
+
+export interface CodexHistory {
+  id: number;
+  task_id: string;
+  thread_id: string;
+  thread_title: string;
+  mode: string;
+  message: string;
+  status: string;
+  output: string;
+  executed_at: string;
+}
+
+export interface CodexOverview {
+  codex_binary: string;
+  codex_ready: boolean;
+  codex_home: string;
+  rate_limits: CodexRateLimits | null;
+  active_tasks: number;
+  total_tasks: number;
+  recent_history: CodexHistory[];
+}
+
+async function deleteJson<T>(path: string): Promise<T> {
+  const resp = await fetch(path, { method: 'DELETE' });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || `删除失败 (${resp.status})`);
+  return data as T;
+}
+
 export const api = {
   fetchModules: () => getJson<{ modules: ModuleMeta[] }>('/api/modules'),
   fetchOverview: (range: string, scope: string) => getJson<OverviewData>('/api/overview', { range, scope }),
@@ -278,4 +349,11 @@ export const api = {
     if (groupRoot) url.searchParams.set('group_root', '1');
     return url.toString();
   },
+  fetchCodexOverview: () => getJson<CodexOverview>('/api/codex/overview'),
+  fetchCodexSessions: () => getJson<{ items: CodexSession[] }>('/api/codex/sessions'),
+  fetchCodexTasks: () => getJson<{ items: CodexTask[] }>('/api/codex/tasks'),
+  createCodexTask: (payload: Record<string, unknown>) => postJson<CodexTask>('/api/codex/tasks', payload),
+  cancelCodexTask: (id: string) => postJson<CodexTask>(`/api/codex/tasks/${encodeURIComponent(id)}/cancel`, {}),
+  runCodexTaskNow: (id: string) => postJson<CodexTask>(`/api/codex/tasks/${encodeURIComponent(id)}/run`, {}),
+  deleteCodexTask: (id: string) => deleteJson<{ ok: boolean }>(`/api/codex/tasks/${encodeURIComponent(id)}`),
 };

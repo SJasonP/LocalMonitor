@@ -18,6 +18,7 @@ import { RankingsSection } from './components/RankingsSection';
 import { ConnectionsTable } from './components/ConnectionsTable';
 import { DrilldownDrawer } from './components/DrilldownDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { CodexPanel } from './components/CodexPanel';
 
 const RANGES = [
   { key: 'cycle', label: '本周期' },
@@ -217,130 +218,144 @@ export default function App() {
           </div>
 
           <div className="controls">
-            <select
-              className="select"
-              aria-label="流量范围"
-              value={scope}
-              onChange={(e) => {
-                setScope(e.target.value);
-                setConnOffset(0);
-              }}
-            >
-              <option value="target">指定链路 ({targetChain})</option>
-              <option value="all">全部流量 (排除底层中转)</option>
-              {(overview?.groups || [])
-                .filter((g) => g !== targetChain)
-                .map((g) => (
-                  <option key={g} value={`group:${g}`}>策略组: {g}</option>
-                ))}
-            </select>
-
-            <div className="segmented" role="group" aria-label="时间范围">
-              {RANGES.map((r) => (
-                <button
-                  key={r.key}
-                  type="button"
-                  className={`seg-btn${range === r.key ? ' active' : ''}`}
-                  onClick={() => setRange(r.key)}
+            {activeModule === 'clash' && (
+              <>
+                <select
+                  className="select"
+                  aria-label="流量范围"
+                  value={scope}
+                  onChange={(e) => {
+                    setScope(e.target.value);
+                    setConnOffset(0);
+                  }}
                 >
-                  {r.label}
-                </button>
-              ))}
-            </div>
+                  <option value="target">指定链路 ({targetChain})</option>
+                  <option value="all">全部流量 (排除底层中转)</option>
+                  {(overview?.groups || [])
+                    .filter((g) => g !== targetChain)
+                    .map((g) => (
+                      <option key={g} value={`group:${g}`}>策略组: {g}</option>
+                    ))}
+                </select>
 
-            <button type="button" className="icon-btn" title="立即刷新" aria-label="立即刷新" onClick={refreshAll}>
-              <RefreshCw size={15} />
-            </button>
+                <div className="segmented" role="group" aria-label="时间范围">
+                  {RANGES.map((r) => (
+                    <button
+                      key={r.key}
+                      type="button"
+                      className={`seg-btn${range === r.key ? ' active' : ''}`}
+                      onClick={() => setRange(r.key)}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button type="button" className="icon-btn" title="立即刷新" aria-label="立即刷新" onClick={refreshAll}>
+                  <RefreshCw size={15} />
+                </button>
+              </>
+            )}
 
             <button type="button" className="icon-btn" title="切换深浅色主题" aria-label="切换深浅色主题" onClick={toggleTheme}>
               <SunMoon size={16} />
             </button>
 
-            <select
-              className="select select-sm"
-              aria-label="导出 CSV"
-              defaultValue=""
-              onChange={(e) => {
-                const kind = e.target.value;
-                if (!kind) return;
-                const a = document.createElement('a');
-                a.href = api.buildExportUrl(kind, range, scope, groupRoot);
-                a.download = '';
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                e.target.value = '';
-              }}
-            >
-              <option value="">导出 CSV…</option>
-              <option value="domains">导出域名排行</option>
-              <option value="apps">导出应用排行</option>
-              <option value="rules">导出规则排行</option>
-              <option value="daily">导出每日趋势</option>
-            </select>
+            {activeModule === 'clash' && (
+              <>
+                <select
+                  className="select select-sm"
+                  aria-label="导出 CSV"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const kind = e.target.value;
+                    if (!kind) return;
+                    const a = document.createElement('a');
+                    a.href = api.buildExportUrl(kind, range, scope, groupRoot);
+                    a.download = '';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    e.target.value = '';
+                  }}
+                >
+                  <option value="">导出 CSV…</option>
+                  <option value="domains">导出域名排行</option>
+                  <option value="apps">导出应用排行</option>
+                  <option value="rules">导出规则排行</option>
+                  <option value="daily">导出每日趋势</option>
+                </select>
 
-            <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
-              <Settings size={15} />
-              设置
-            </button>
+                <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
+                  <Settings size={15} />
+                  设置
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
 
       <main className="container">
-        {error && <div className="error-banner" role="alert">{error}</div>}
+        {activeModule === 'codex' ? (
+          <CodexPanel />
+        ) : (
+          <>
+            {error && <div className="error-banner" role="alert">{error}</div>}
 
-        {overview && <QuotaSection data={overview} />}
+            {overview && <QuotaSection data={overview} />}
 
-        <TrendCharts
-          daily={daily}
-          hourly={hourly}
-          selectedDate={hourlyDate}
-          onSelectDate={(d) => {
-            setHourlyDate(d);
-            refreshHourly(d);
-          }}
-          onResetToday={() => {
-            const todayStr = overview?.today.date || new Date().toISOString().slice(0, 10);
-            setHourlyDate(todayStr);
-            refreshHourly(todayStr);
-          }}
-        />
+            <TrendCharts
+              daily={daily}
+              hourly={hourly}
+              selectedDate={hourlyDate}
+              onSelectDate={(d) => {
+                setHourlyDate(d);
+                refreshHourly(d);
+              }}
+              onResetToday={() => {
+                const todayStr = overview?.today.date || new Date().toISOString().slice(0, 10);
+                setHourlyDate(todayStr);
+                refreshHourly(todayStr);
+              }}
+            />
 
-        <RankingsSection
-          apps={apps}
-          domains={domains}
-          rules={rules}
-          groupRoot={groupRoot}
-          onToggleGroupRoot={(checked) => {
-            setGroupRoot(checked);
-            localStorage.setItem('ctm_group_root', checked ? '1' : '0');
-          }}
-          onDrilldown={openDrilldown}
-        />
+            <RankingsSection
+              apps={apps}
+              domains={domains}
+              rules={rules}
+              groupRoot={groupRoot}
+              onToggleGroupRoot={(checked) => {
+                setGroupRoot(checked);
+                localStorage.setItem('ctm_group_root', checked ? '1' : '0');
+              }}
+              onDrilldown={openDrilldown}
+            />
 
-        <ConnectionsTable
-          total={connData.total}
-          limit={connLimit}
-          offset={connOffset}
-          items={connData.items}
-          search={connSearch}
-          activeOnly={connActiveOnly}
-          sortBy={connSort}
-          onSearchChange={(v) => {
-            setConnSearch(v);
-            setConnOffset(0);
-          }}
-          onActiveOnlyChange={(v) => {
-            setConnActiveOnly(v);
-            setConnOffset(0);
-          }}
-          onSortChange={(v) => {
-            setConnSort(v);
-            setConnOffset(0);
-          }}
-          onPageChange={setConnOffset}
-        />
+            <ConnectionsTable
+              total={connData.total}
+              limit={connLimit}
+              offset={connOffset}
+              items={connData.items}
+              search={connSearch}
+              activeOnly={connActiveOnly}
+              sortBy={connSort}
+              onSearchChange={(v) => {
+                setConnSearch(v);
+                setConnOffset(0);
+              }}
+              onActiveOnlyChange={(v) => {
+                setConnActiveOnly(v);
+                setConnOffset(0);
+              }}
+              onSortChange={(v) => {
+                setConnSort(v);
+                setConnOffset(0);
+              }}
+              onPageChange={setConnOffset}
+            />
+          </>
+        )}
       </main>
 
       <footer className="footer">
