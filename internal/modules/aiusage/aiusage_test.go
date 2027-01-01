@@ -94,7 +94,7 @@ func TestParseClaudeJSONLDedupByMessageID(t *testing.T) {
 }
 
 func TestCorrelateNetworkExactSharedAndHourly(t *testing.T) {
-	db, err := core.OpenDB(filepath.Join(t.TempDir(), "traffic.db"))
+	db, err := core.OpenDB(filepath.Join(t.TempDir(), "localmonitor.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

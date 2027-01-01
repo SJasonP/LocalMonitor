@@ -103,7 +103,7 @@ func TestBillingCycle(t *testing.T) {
 
 func TestCollectorAuditGroupingCardinalityAndCSV(t *testing.T) {
 	tmp := t.TempDir()
-	db, err := core.OpenDB(filepath.Join(tmp, "traffic.db"))
+	db, err := core.OpenDB(filepath.Join(tmp, "localmonitor.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

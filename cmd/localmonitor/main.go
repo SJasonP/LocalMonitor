@@ -51,7 +51,13 @@ func main() {
 	cfgStore := core.NewConfigStore(projectDir)
 	cfg := cfgStore.Load()
 
-	dbPath := filepath.Join(projectDir, "data", "traffic.db")
+	dbPath := filepath.Join(projectDir, "data", "localmonitor.db")
+	legacyDBPath := filepath.Join(projectDir, "data", "traffic.db")
+	if migrated, err := core.MigrateLegacyDB(legacyDBPath, dbPath); err != nil {
+		log.Fatalf("failed to migrate legacy sqlite db %s -> %s: %v", legacyDBPath, dbPath, err)
+	} else if migrated {
+		log.Printf("migrated legacy sqlite db %s -> %s", legacyDBPath, dbPath)
+	}
 	db, err := core.OpenDB(dbPath)
 	if err != nil {
 		log.Fatalf("failed to open sqlite db %s: %v", dbPath, err)

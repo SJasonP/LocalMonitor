@@ -35,6 +35,49 @@ func OpenDB(dbPath string) (*DB, error) {
 	return &DB{Path: dbPath, SQL: sqlDB}, nil
 }
 
+// MigrateLegacyDB safely migrates an existing SQLite database (including WAL frames)
+// from legacyPath to newPath when newPath does not exist yet.
+func MigrateLegacyDB(legacyPath, newPath string) (bool, error) {
+	if _, err := os.Stat(newPath); err == nil {
+		return false, nil
+	} else if !os.IsNotExist(err) {
+		return false, err
+	}
+	if _, err := os.Stat(legacyPath); os.IsNotExist(err) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		return false, err
+	}
+
+	// Flush WAL frames into the main DB file before renaming.
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)", legacyPath)
+	if sqlDB, err := sql.Open("sqlite", dsn); err == nil {
+		_, _ = sqlDB.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		_ = sqlDB.Close()
+	}
+
+	if err := os.Rename(legacyPath, newPath); err != nil {
+		return false, err
+	}
+
+	for _, suffix := range []string{"-wal", "-shm"} {
+		oldSidecar := legacyPath + suffix
+		info, err := os.Stat(oldSidecar)
+		if err != nil {
+			continue
+		}
+		if info.Size() == 0 {
+			_ = os.Remove(oldSidecar)
+		} else {
+			_ = os.Rename(oldSidecar, newPath+suffix)
+		}
+	}
+	return true, nil
+}
+
 func (d *DB) SizeBytes() int64 {
 	info, err := os.Stat(d.Path)
 	if err != nil {
