@@ -37,6 +37,14 @@
 - **手动定时模式（Manual Mode）**：指定任意会话 Thread UUID、精确触发时间（支持一键填入 5h 重置后 +1 分钟）与续跑消息，到点单次精准执行。
 - **官方通道精准投递**：直接调用本机 `codex queue --thread <UUID> --message <TEXT> --resume` 投递到原对话，无需模拟键鼠点击，macOS / Windows 通用。
 
+### 3. AI 会话消耗与流量归因（`internal/modules/aiusage`）
+
+统一以只读方式解析本机 **Codex**、**Antigravity** 与 **Claude Code** 的会话日志，结合 Clash 分钟级流量桶实现“Token + 折算费用 + 网络流量”三位一体观测：
+
+- **精确 Token 与参考费用**：逐会话统计未缓存输入、缓存命中、缓存写入与输出 Token 及缓存命中率，并按公开 API 单价折算等价费用（\$，仅供对比参考，订阅制不产生额外扣费）。
+- **零侵入时间窗流量归因**：将推理域名流量（严格排除 `play.googleapis.com` 等遥测）按活跃分钟关联回具体会话——单会话活跃分钟直接精准归属，多会话并发分钟按 Token 占比分摊，历史无分钟级数据时段自动回退至小时桶估算。
+- **统一视图与 CSV 导出**：支持按工具（全部 / Codex / Antigravity / Claude Code）与时间范围筛选、排序、检索及 UTF-8 CSV 导出。
+
 ## 快速使用
 
 - **打开 Web UI**：浏览器访问 `http://127.0.0.1:19097`
@@ -77,6 +85,7 @@ LocalMonitor/
 ├── internal/
 │   ├── core/                 # 平台核心：Module 接口、配置管理、账期计算、SQLite、HTTP 服务
 │   └── modules/
+│       ├── aiusage/          # AI 会话消耗模块（Codex / Antigravity / Claude Token、费用与流量归因）
 │       ├── clash/            # Clash 流量监控模块（采集、对账、统计、主域名归并、API、单测）
 │       └── codex/            # Codex 限额观测与自动续跑模块（智能/手动双模式、防重校验、API、单测）
 ├── web/                      # React + TypeScript + Vite + ECharts 前端（embed.go 嵌入二进制）
