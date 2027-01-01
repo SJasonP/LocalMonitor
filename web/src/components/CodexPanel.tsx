@@ -7,11 +7,8 @@ import {
   type CodexSession,
   type CodexTask,
 } from '../api';
-
-function toLocalInputValue(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+import { CodexSessionPicker } from './CodexSessionPicker';
+import { DateTimePicker } from './DateTimePicker';
 
 const STATUS_LABEL: Record<string, string> = {
   watching: '智能监听中',
@@ -35,7 +32,7 @@ export function CodexPanel() {
   const [message, setMessage] = useState('继续');
   const [bufferSec, setBufferSec] = useState(60);
   const [autoRewatch, setAutoRewatch] = useState(true);
-  const [scheduledLocal, setScheduledLocal] = useState(() => toLocalInputValue(new Date(Date.now() + 3600_000)));
+  const [scheduledDate, setScheduledDate] = useState<Date>(() => new Date(Date.now() + 3600_000));
   const [submitting, setSubmitting] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -69,8 +66,7 @@ export function CodexPanel() {
   const fillFromReset = () => {
     const resetUnix = primary?.resets_at;
     if (!resetUnix) return;
-    const d = new Date((resetUnix + 60) * 1000);
-    setScheduledLocal(toLocalInputValue(d));
+    setScheduledDate(new Date((resetUnix + 60) * 1000));
   };
 
   async function handleCreate(e: FormEvent) {
@@ -95,11 +91,10 @@ export function CodexPanel() {
         auto_rewatch: autoRewatch,
       };
       if (mode === 'manual') {
-        const dt = new Date(scheduledLocal);
-        if (Number.isNaN(dt.getTime())) {
+        if (Number.isNaN(scheduledDate.getTime())) {
           throw new Error('请选择有效的触发时间');
         }
-        payload.scheduled_at = dt.toISOString();
+        payload.scheduled_at = scheduledDate.toISOString();
       }
       await api.createCodexTask(payload);
       setNotice(mode === 'smart' ? '已创建智能监听任务，触发限额后将按官方重置时间自动续跑' : '已创建手动定时任务');
@@ -200,22 +195,14 @@ export function CodexPanel() {
 
         <form onSubmit={handleCreate}>
           <div className="form-grid">
-            <label className="field field-full">
-              <span>选择本机 Codex 会话（自动读取 ~/.codex）</span>
-              <select
-                className="select"
+            <div className="field field-full">
+              <span>选择本机 Codex 会话（自动读取 ~/.codex，按最近回复排序，悬停预览最新消息）</span>
+              <CodexSessionPicker
+                sessions={sessions}
                 value={selectedThreadId}
-                onChange={(e) => setSelectedThreadId(e.target.value)}
-              >
-                {sessions.length === 0 && <option value="">未发现本地会话，请在下方手动输入 Thread UUID</option>}
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.hit_usage_limit ? '[已触发限额] ' : ''}
-                    {(s.title || s.id).slice(0, 60)} — {s.cwd || s.id.slice(0, 8)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={setSelectedThreadId}
+              />
+            </div>
 
             <label className="field">
               <span>或手动指定 Thread UUID（留空则用上方所选）</span>
@@ -265,7 +252,7 @@ export function CodexPanel() {
                 </div>
               </>
             ) : (
-              <label className="field field-full">
+              <div className="field field-full">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>指定触发时间（本地时间）</span>
                   {primary?.resets_at && (
@@ -274,14 +261,12 @@ export function CodexPanel() {
                     </button>
                   )}
                 </div>
-                <input
-                  className="input"
-                  type="datetime-local"
-                  required
-                  value={scheduledLocal}
-                  onChange={(e) => setScheduledLocal(e.target.value)}
+                <DateTimePicker
+                  value={scheduledDate}
+                  onChange={setScheduledDate}
+                  resetPreset={primary?.resets_at ? { unixSec: primary.resets_at, label: '5h 重置后 +1m' } : undefined}
                 />
-              </label>
+              </div>
             )}
           </div>
 

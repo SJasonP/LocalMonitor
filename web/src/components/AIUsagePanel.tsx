@@ -11,6 +11,7 @@ import {
   type AISessionUsage,
 } from '../api';
 import { EChart } from './EChart';
+import { CustomSelect } from './CustomSelect';
 
 const PROVIDERS = [
   { key: 'all', label: '全部工具' },
@@ -285,12 +286,19 @@ export function AIUsagePanel() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <select className="select select-sm" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-              <option value="cost">按折算费用</option>
-              <option value="tokens">按总 Token</option>
-              <option value="network">按网络流量</option>
-              <option value="recent">按最近活跃</option>
-            </select>
+            <CustomSelect
+              size="sm"
+              align="right"
+              ariaLabel="会话排序"
+              value={sortBy}
+              onChange={setSortBy}
+              options={[
+                { value: 'cost', label: '按折算费用' },
+                { value: 'tokens', label: '按总 Token' },
+                { value: 'network', label: '按网络流量' },
+                { value: 'recent', label: '按最近活跃' },
+              ]}
+            />
           </div>
         </div>
 

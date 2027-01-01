@@ -36,6 +36,27 @@ export function formatTime(iso: string | undefined | null): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+export function formatRelativeTime(iso: string | undefined | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+  if (diffSec < 60 && diffSec >= -60) return '刚刚';
+  if (diffSec >= 60 && diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
+  if (diffSec >= 3600 && diffSec < 86400) return `${Math.floor(diffSec / 3600)}小时前`;
+  const pad = (x: number) => String(x).padStart(2, '0');
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (
+    d.getFullYear() === yesterday.getFullYear() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate()
+  ) {
+    return `昨天 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 async function getJson<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
   const url = new URL(path, window.location.origin);
   Object.entries(params).forEach(([k, v]) => {
@@ -263,6 +284,12 @@ export interface CodexRateLimits {
   secondary?: CodexRateLimitWindow;
 }
 
+export interface CodexRecentMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+}
+
 export interface CodexSession {
   id: string;
   title: string;
@@ -273,6 +300,7 @@ export interface CodexSession {
   last_event_at?: string;
   last_error?: string;
   rate_limits?: CodexRateLimits;
+  recent_messages?: CodexRecentMessage[];
 }
 
 export interface CodexTask {

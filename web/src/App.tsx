@@ -20,6 +20,7 @@ import { DrilldownDrawer } from './components/DrilldownDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { CodexPanel } from './components/CodexPanel';
 import { AIUsagePanel } from './components/AIUsagePanel';
+import { CustomSelect } from './components/CustomSelect';
 
 const RANGES = [
   { key: 'cycle', label: '本周期' },
@@ -209,23 +210,21 @@ export default function App() {
           <div className="controls">
             {activeModule === 'clash' && (
               <>
-                <select
-                  className="select"
-                  aria-label="流量范围"
+                <CustomSelect
+                  ariaLabel="流量范围"
                   value={scope}
-                  onChange={(e) => {
-                    setScope(e.target.value);
+                  onChange={(val) => {
+                    setScope(val);
                     setConnOffset(0);
                   }}
-                >
-                  <option value="target">指定链路 ({targetChain})</option>
-                  <option value="all">全部流量 (排除底层中转)</option>
-                  {(overview?.groups || [])
-                    .filter((g) => g !== targetChain)
-                    .map((g) => (
-                      <option key={g} value={`group:${g}`}>策略组: {g}</option>
-                    ))}
-                </select>
+                  options={[
+                    { value: 'target', label: `指定链路 (${targetChain})` },
+                    { value: 'all', label: '全部流量 (排除底层中转)' },
+                    ...(overview?.groups || [])
+                      .filter((g) => g !== targetChain)
+                      .map((g) => ({ value: `group:${g}`, label: `策略组: ${g}` })),
+                  ]}
+                />
 
                 <div className="segmented" role="group" aria-label="时间范围">
                   {RANGES.map((r) => (
@@ -248,28 +247,28 @@ export default function App() {
 
             {activeModule === 'clash' && (
               <>
-                <select
-                  className="select select-sm"
-                  aria-label="导出 CSV"
-                  defaultValue=""
-                  onChange={(e) => {
-                    const kind = e.target.value;
-                    if (!kind) return;
+                <CustomSelect
+                  size="sm"
+                  align="right"
+                  actionMode
+                  ariaLabel="导出 CSV"
+                  placeholder="导出 CSV"
+                  value=""
+                  onChange={(kind) => {
                     const a = document.createElement('a');
                     a.href = api.buildExportUrl(kind, range, scope, groupRoot);
                     a.download = '';
                     document.body.appendChild(a);
                     a.click();
                     a.remove();
-                    e.target.value = '';
                   }}
-                >
-                  <option value="">导出 CSV…</option>
-                  <option value="domains">导出域名排行</option>
-                  <option value="apps">导出应用排行</option>
-                  <option value="rules">导出规则排行</option>
-                  <option value="daily">导出每日趋势</option>
-                </select>
+                  options={[
+                    { value: 'domains', label: '导出域名排行' },
+                    { value: 'apps', label: '导出应用排行' },
+                    { value: 'rules', label: '导出规则排行' },
+                    { value: 'daily', label: '导出每日趋势' },
+                  ]}
+                />
 
                 <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
                   <Settings size={15} />

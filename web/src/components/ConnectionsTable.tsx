@@ -1,4 +1,5 @@
 import { formatBytes, formatTime, type ConnectionRow } from '../api';
+import { CustomSelect } from './CustomSelect';
 
 interface ConnectionsTableProps {
   total: number;
@@ -53,10 +54,17 @@ export function ConnectionsTable({
             />
             <span>仅活跃</span>
           </label>
-          <select className="select select-sm" value={sortBy} onChange={(e) => onSortChange(e.target.value)}>
-            <option value="total">按总流量</option>
-            <option value="recent">按最近活跃</option>
-          </select>
+          <CustomSelect
+            size="sm"
+            align="right"
+            ariaLabel="连接排序"
+            value={sortBy}
+            onChange={onSortChange}
+            options={[
+              { value: 'total', label: '按总流量' },
+              { value: 'recent', label: '按最近活跃' },
+            ]}
+          />
         </div>
       </div>
 
