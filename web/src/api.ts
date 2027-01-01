@@ -372,9 +372,32 @@ export interface AIModelSummary {
 
 export interface AIDailyUsage {
   date: string;
+  turns: number;
   total_tokens: number;
   cost_usd: number;
   net_bytes: number;
+}
+
+export interface AIHeatmapDay {
+  date: string;
+  total_tokens: number;
+  turns: number;
+  cost_usd: number;
+}
+
+export interface AIPricingMeta {
+  source_url: string;
+  model_count: number;
+  last_synced_at: string;
+  last_error: string;
+}
+
+export interface AISyncResult {
+  scanned_files: number;
+  updated_files: number;
+  skipped_files: number;
+  error_files: number;
+  synced_at: string;
 }
 
 export interface AIOverview {
@@ -382,6 +405,7 @@ export interface AIOverview {
   start_date: string;
   end_date: string;
   session_count: number;
+  turns: number;
   input_tokens: number;
   cached_tokens: number;
   cache_write_tokens: number;
@@ -390,12 +414,15 @@ export interface AIOverview {
   total_tokens: number;
   cache_hit_pct: number;
   estimated_cost_usd: number;
+  cache_saved_usd: number;
   net_upload_bytes: number;
   net_download_bytes: number;
   net_total_bytes: number;
   by_provider: AIProviderSummary[];
   by_model: AIModelSummary[];
   daily: AIDailyUsage[];
+  heatmap: AIHeatmapDay[];
+  pricing_meta: AIPricingMeta;
   pricing_note: string;
 }
 
@@ -418,11 +445,38 @@ export interface AISessionUsage {
   total_tokens: number;
   cache_hit_pct: number;
   estimated_cost_usd: number;
+  cache_saved_usd: number;
   net_upload_bytes: number;
   net_download_bytes: number;
   net_total_bytes: number;
   net_attribution: 'exact' | 'shared' | 'hourly' | 'none';
   active_minutes: number;
+}
+
+export interface AISessionModelBreakdown {
+  model: string;
+  turns: number;
+  input_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_usd: number;
+  cache_saved_usd: number;
+  share_pct: number;
+}
+
+export interface AISessionTimelineBucket {
+  label: string;
+  turns: number;
+  total_tokens: number;
+  cost_usd: number;
+}
+
+export interface AISessionDetail {
+  session: AISessionUsage;
+  by_model: AISessionModelBreakdown[];
+  timeline: AISessionTimelineBucket[];
 }
 
 export function formatTokens(n: number | undefined | null): string {
@@ -443,7 +497,7 @@ export function formatUSD(v: number | undefined | null): string {
 async function deleteJson<T>(path: string): Promise<T> {
   const resp = await fetch(path, { method: 'DELETE' });
   const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(data.error || `删除失败 (${resp.status})`);
+  if (!resp.ok) throw new Error(data.error || `Delete failed (${resp.status})`);
   return data as T;
 }
 
@@ -493,6 +547,13 @@ export const api = {
       search,
       limit,
     }),
+  fetchAISessionDetail: (provider: string, sessionId: string, range: string) =>
+    getJson<AISessionDetail>(
+      `/api/ai/sessions/${encodeURIComponent(provider)}/${encodeURIComponent(sessionId)}`,
+      { range },
+    ),
+  syncAILogs: () => postJson<AISyncResult>('/api/ai/sync', {}),
+  syncAIPricing: () => postJson<AIPricingMeta>('/api/ai/pricing/sync', {}),
   buildAIExportUrl: (range: string, provider: string) => {
     const url = new URL('/api/ai/export.csv', window.location.origin);
     url.searchParams.set('range', range);
