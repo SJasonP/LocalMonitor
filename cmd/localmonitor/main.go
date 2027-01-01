@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SJasonP/LocalMonitor/internal/core"
+	"github.com/SJasonP/LocalMonitor/internal/modules/aiusage"
 	"github.com/SJasonP/LocalMonitor/internal/modules/clash"
 	"github.com/SJasonP/LocalMonitor/internal/modules/codex"
 	"github.com/SJasonP/LocalMonitor/web"
@@ -69,6 +70,8 @@ func main() {
 		log.Fatalf("failed to init codex module: %v", err)
 	}
 	registry.Register(codexMod)
+
+	registry.Register(aiusage.NewModule(db))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
