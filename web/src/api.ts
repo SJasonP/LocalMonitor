@@ -313,6 +313,98 @@ export interface CodexOverview {
   recent_history: CodexHistory[];
 }
 
+export interface AIProviderSummary {
+  provider: string;
+  provider_name: string;
+  session_count: number;
+  total_tokens: number;
+  input_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  estimated_cost_usd: number;
+  net_upload_bytes: number;
+  net_download_bytes: number;
+  net_total_bytes: number;
+}
+
+export interface AIModelSummary {
+  model: string;
+  provider: string;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+export interface AIDailyUsage {
+  date: string;
+  total_tokens: number;
+  cost_usd: number;
+  net_bytes: number;
+}
+
+export interface AIOverview {
+  range: string;
+  start_date: string;
+  end_date: string;
+  session_count: number;
+  input_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  cache_hit_pct: number;
+  estimated_cost_usd: number;
+  net_upload_bytes: number;
+  net_download_bytes: number;
+  net_total_bytes: number;
+  by_provider: AIProviderSummary[];
+  by_model: AIModelSummary[];
+  daily: AIDailyUsage[];
+  pricing_note: string;
+}
+
+export interface AISessionUsage {
+  provider: string;
+  provider_name: string;
+  session_id: string;
+  title: string;
+  cwd: string;
+  primary_model: string;
+  models: string[];
+  started_at: string;
+  updated_at: string;
+  turns: number;
+  input_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  cache_hit_pct: number;
+  estimated_cost_usd: number;
+  net_upload_bytes: number;
+  net_download_bytes: number;
+  net_total_bytes: number;
+  net_attribution: 'exact' | 'shared' | 'hourly' | 'none';
+  active_minutes: number;
+}
+
+export function formatTokens(n: number | undefined | null): string {
+  const v = Number(n) || 0;
+  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return String(Math.round(v));
+}
+
+export function formatUSD(v: number | undefined | null): string {
+  const n = Number(v) || 0;
+  if (n === 0) return '$0.00';
+  if (n < 0.01) return `$${n.toFixed(4)}`;
+  return `$${n.toFixed(2)}`;
+}
+
 async function deleteJson<T>(path: string): Promise<T> {
   const resp = await fetch(path, { method: 'DELETE' });
   const data = await resp.json().catch(() => ({}));
@@ -356,4 +448,20 @@ export const api = {
   cancelCodexTask: (id: string) => postJson<CodexTask>(`/api/codex/tasks/${encodeURIComponent(id)}/cancel`, {}),
   runCodexTaskNow: (id: string) => postJson<CodexTask>(`/api/codex/tasks/${encodeURIComponent(id)}/run`, {}),
   deleteCodexTask: (id: string) => deleteJson<{ ok: boolean }>(`/api/codex/tasks/${encodeURIComponent(id)}`),
+  fetchAIOverview: (range: string, provider: string) =>
+    getJson<AIOverview>('/api/ai/overview', { range, provider }),
+  fetchAISessions: (range: string, provider: string, sort: string, search: string, limit = 80) =>
+    getJson<{ total: number; items: AISessionUsage[] }>('/api/ai/sessions', {
+      range,
+      provider,
+      sort,
+      search,
+      limit,
+    }),
+  buildAIExportUrl: (range: string, provider: string) => {
+    const url = new URL('/api/ai/export.csv', window.location.origin);
+    url.searchParams.set('range', range);
+    url.searchParams.set('provider', provider);
+    return url.toString();
+  },
 };

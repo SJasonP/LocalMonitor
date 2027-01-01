@@ -19,6 +19,7 @@ import { ConnectionsTable } from './components/ConnectionsTable';
 import { DrilldownDrawer } from './components/DrilldownDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { CodexPanel } from './components/CodexPanel';
+import { AIUsagePanel } from './components/AIUsagePanel';
 
 const RANGES = [
   { key: 'cycle', label: '本周期' },
@@ -299,6 +300,8 @@ export default function App() {
       <main className="container">
         {activeModule === 'codex' ? (
           <CodexPanel />
+        ) : activeModule === 'aiusage' ? (
+          <AIUsagePanel />
         ) : (
           <>
             {error && <div className="error-banner" role="alert">{error}</div>}
