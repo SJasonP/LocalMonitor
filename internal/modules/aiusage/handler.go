@@ -191,7 +191,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	daily := buildDailySeries(byDateMap, startDate, endDate)
-	heatmap := QueryHeatmap(m.store, m.priceBook, provFilter, 90)
+	heatmap := QueryHeatmap(m.store, m.priceBook, provFilter, 365)
 
 	promptTotal := totalIn + totalCached + totalWrite
 	var cacheHitPct float64

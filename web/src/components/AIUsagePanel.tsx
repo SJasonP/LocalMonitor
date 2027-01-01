@@ -17,6 +17,7 @@ import type { I18nKey } from '../i18n/en';
 import { EChart } from './EChart';
 import { CustomSelect } from './CustomSelect';
 import { AISessionDrawer } from './AISessionDrawer';
+import { ActivityHeatmap } from './ActivityHeatmap';
 
 const RANGE_KEYS = ['today', '7d', '30d', 'all'] as const;
 type TrendMetric = 'cost' | 'tokens' | 'turns' | 'network';
@@ -133,55 +134,6 @@ export function AIUsagePanel() {
       });
     }
   };
-
-  const heatmapOption = useMemo(() => {
-    const list = overview?.heatmap || [];
-    if (list.length === 0) return {};
-    const startDate = list[0].date;
-    const endDate = list[list.length - 1].date;
-    const maxCost = Math.max(0.01, ...list.map((d) => d.cost_usd));
-    const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const emptyColor = isDark ? '#1e293b' : '#f1f5f9';
-    return {
-      tooltip: {
-        position: 'top',
-        formatter: (p: { value?: [string, number] }) => {
-          const date = p?.value?.[0];
-          const item = list.find((d) => d.date === date);
-          if (!item) return date || '';
-          return `<strong>${item.date}</strong><br/>${t('ai.colCost')}: ${formatUSD(item.cost_usd)}<br/>${t('ai.kpiTokens')}: ${formatTokens(item.total_tokens)}<br/>${t('ai.colTurns')}: ${item.turns}`;
-        },
-      },
-      visualMap: {
-        min: 0,
-        max: maxCost,
-        show: false,
-        inRange: {
-          color: [emptyColor, '#bfdbfe', '#60a5fa', '#2563eb', '#1d4ed8'],
-        },
-      },
-      calendar: {
-        top: 22,
-        left: 34,
-        right: 16,
-        bottom: 8,
-        cellSize: ['auto', 15],
-        range: [startDate, endDate],
-        splitLine: { show: false },
-        itemStyle: { borderWidth: 2, borderColor: 'transparent', borderRadius: 3 },
-        yearLabel: { show: false },
-        monthLabel: { color: '#94a3b8', fontSize: 11 },
-        dayLabel: { color: '#94a3b8', fontSize: 10, firstDay: 1 },
-      },
-      series: [
-        {
-          type: 'heatmap',
-          coordinateSystem: 'calendar',
-          data: list.map((d) => [d.date, d.cost_usd]),
-        },
-      ],
-    };
-  }, [overview?.heatmap, t]);
 
   const dailyOption = useMemo(() => {
     const days = overview?.daily || [];
@@ -394,17 +346,10 @@ export function AIUsagePanel() {
       </section>
 
       <section className="card" aria-label={t('ai.heatmapTitle')}>
-        <div className="card-head" style={{ marginBottom: 6 }}>
-          <div>
-            <h2>{t('ai.heatmapTitle')}</h2>
-            <p className="muted small">{t('ai.heatmapSub')}</p>
-          </div>
+        <div className="card-head" style={{ marginBottom: 8 }}>
+          <h2>{t('ai.heatmapTitle')}</h2>
         </div>
-        {(overview?.heatmap || []).length > 0 ? (
-          <EChart option={heatmapOption} height={142} />
-        ) : (
-          <div className="empty-state">{t('ai.heatmapEmpty')}</div>
-        )}
+        <ActivityHeatmap days={overview?.heatmap || []} />
       </section>
 
       <section className="charts-grid" aria-label={t('ai.dailyTitle')}>

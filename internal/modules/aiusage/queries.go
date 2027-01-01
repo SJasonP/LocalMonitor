@@ -214,8 +214,8 @@ func finalizeModels(su *SessionUsage) {
 }
 
 func QueryHeatmap(store *Store, pb *PriceBook, providerFilter string, days int) []HeatmapDay {
-	if days <= 0 || days > 366 {
-		days = 90
+	if days <= 0 || days > 371 {
+		days = 365
 	}
 	now := time.Now().In(time.Local)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
