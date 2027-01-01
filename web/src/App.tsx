@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, RefreshCw, Settings, SunMoon } from 'lucide-react';
+import { Activity, RefreshCw, Settings } from 'lucide-react';
 import {
   api,
   type AppRankItem,
@@ -66,22 +66,10 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    const saved = localStorage.getItem('ctm_theme');
-    if (saved === 'light' || saved === 'dark') {
-      document.documentElement.dataset.theme = saved;
-    }
+    delete document.documentElement.dataset.theme;
+    localStorage.removeItem('ctm_theme');
     api.fetchModules().then((res) => setModules(res.modules || [])).catch(() => {});
   }, []);
-
-  const toggleTheme = () => {
-    const cur = document.documentElement.dataset.theme;
-    const isDark = cur
-      ? cur === 'dark'
-      : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const next = isDark ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem('ctm_theme', next);
-  };
 
   const refreshHourly = useCallback(
     async (dateStr?: string) => {
@@ -257,10 +245,6 @@ export default function App() {
                 </button>
               </>
             )}
-
-            <button type="button" className="icon-btn" title="切换深浅色主题" aria-label="切换深浅色主题" onClick={toggleTheme}>
-              <SunMoon size={16} />
-            </button>
 
             {activeModule === 'clash' && (
               <>
