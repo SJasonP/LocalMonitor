@@ -30,6 +30,7 @@ func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 		register("GET "+prefix+"/export.csv", m.handleExportCSV)
 		register("GET "+prefix+"/settings", m.handleGetSettings)
 		register("POST "+prefix+"/settings", m.handlePostSettings)
+		register("POST "+prefix+"/storage/compact", m.handleCompactStorage)
 	}
 }
 
@@ -151,6 +152,7 @@ func (m *Module) settingsPayload(cfg core.Config) map[string]any {
 		"ok":     true,
 		"config": cfg,
 		"cycle":  cycle,
+		"storage": m.store.GetStorageStats(),
 		"cycle_offset": map[string]any{
 			"cycle_id":     offset.CycleID,
 			"offset_bytes": offset.OffsetBytes,
@@ -194,4 +196,18 @@ func (m *Module) handlePostSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	core.WriteJSON(w, http.StatusOK, m.settingsPayload(updatedCfg))
+}
+
+func (m *Module) handleCompactStorage(w http.ResponseWriter, _ *http.Request) {
+	cfg := m.cfg.Load()
+	res, err := m.store.MaintainStorage(cfg.ConnectionRetentionDays, true)
+	if err != nil {
+		core.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	core.WriteJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"result":  res,
+		"storage": m.store.GetStorageStats(),
+	})
 }

@@ -21,7 +21,7 @@ func OpenDB(dbPath string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, err
 	}
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=max_page_count(65536)", dbPath)
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)", dbPath)
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -79,11 +79,34 @@ func MigrateLegacyDB(legacyPath, newPath string) (bool, error) {
 }
 
 func (d *DB) SizeBytes() int64 {
-	info, err := os.Stat(d.Path)
-	if err != nil {
-		return 0
+	var total int64
+	for _, p := range []string{d.Path, d.Path + "-wal"} {
+		if info, err := os.Stat(p); err == nil {
+			total += info.Size()
+		}
 	}
-	return info.Size()
+	return total
+}
+
+func (d *DB) FreelistBytes() int64 {
+	var freelistPages, pageSize int64
+	_ = d.SQL.QueryRow(`PRAGMA freelist_count`).Scan(&freelistPages)
+	_ = d.SQL.QueryRow(`PRAGMA page_size`).Scan(&pageSize)
+	return freelistPages * pageSize
+}
+
+// Vacuum rewrites the SQLite database file to reclaim free pages and truncates the WAL.
+func (d *DB) Vacuum() (beforeBytes, afterBytes int64, err error) {
+	d.WriteMu.Lock()
+	defer d.WriteMu.Unlock()
+
+	beforeBytes = d.SizeBytes()
+	if _, err = d.SQL.Exec(`VACUUM`); err != nil {
+		return beforeBytes, d.SizeBytes(), err
+	}
+	_, _ = d.SQL.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	afterBytes = d.SizeBytes()
+	return beforeBytes, afterBytes, nil
 }
 
 func (d *DB) Close() error {

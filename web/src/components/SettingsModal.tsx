@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import { api } from '../api';
+import { api, formatBytes, type StorageStats } from '../api';
 import { useI18n } from '../i18n';
 
 interface SettingsModalProps {
@@ -23,9 +23,12 @@ export function SettingsModal({
   const [resetDay, setResetDay] = useState(1);
   const [capGb, setCapGb] = useState(100);
   const [targetGb, setTargetGb] = useState(90);
+  const [retentionDays, setRetentionDays] = useState(3);
   const [offsetGb, setOffsetGb] = useState(0);
   const [offsetNote, setOffsetNote] = useState('');
   const [cycleHint, setCycleHint] = useState('');
+  const [storage, setStorage] = useState<StorageStats | null>(null);
+  const [compacting, setCompacting] = useState(false);
   const [autoRef, setAutoRef] = useState(autoRefresh);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -40,14 +43,41 @@ export function SettingsModal({
         setResetDay(data.config.billing_reset_day || 1);
         setCapGb(data.config.monthly_cap_gb || 100);
         setTargetGb(data.config.monthly_target_gb || 90);
+        setRetentionDays(data.config.connection_retention_days ?? 3);
         setOffsetGb(data.cycle_offset?.offset_gb || 0);
         setOffsetNote(data.cycle_offset?.note || '');
+        setStorage(data.storage ?? null);
         setCycleHint(t('set.offsetHint', { start: data.cycle.start_date, end: data.cycle.end_date }));
       })
       .catch((err) => setMsg({ text: t('set.loadErr', { msg: err.message }), ok: false }));
   }, [open, autoRefresh, t]);
 
   if (!open) return null;
+
+  async function handleCompact() {
+    setCompacting(true);
+    setMsg(null);
+    try {
+      const resp = await api.compactStorage();
+      setStorage(resp.storage);
+      setMsg({
+        text: t('set.compactDone', {
+          before: formatBytes(resp.result.before_bytes),
+          after: formatBytes(resp.result.after_bytes),
+          pruned: resp.result.pruned_connections.toLocaleString(),
+        }),
+        ok: true,
+      });
+      onSaved();
+    } catch (err) {
+      setMsg({
+        text: t('set.compactErr', { msg: err instanceof Error ? err.message : String(err) }),
+        ok: false,
+      });
+    } finally {
+      setCompacting(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -57,6 +87,7 @@ export function SettingsModal({
         billing_reset_day: Number(resetDay),
         monthly_cap_gb: Number(capGb),
         monthly_target_gb: Number(targetGb),
+        connection_retention_days: Number(retentionDays),
         offset_gb: Number(offsetGb || 0),
         offset_note: offsetNote.trim(),
       });
@@ -109,6 +140,54 @@ export function SettingsModal({
               <span>{t('set.offsetNote')}</span>
               <input className="input" type="text" placeholder={t('set.offsetNotePlaceholder')} value={offsetNote} onChange={(e) => setOffsetNote(e.target.value)} />
             </label>
+            <label className="field field-full">
+              <span>{t('set.retentionDays')}</span>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={365}
+                required
+                value={retentionDays}
+                onChange={(e) => setRetentionDays(Number(e.target.value))}
+              />
+              <small className="muted">{t('set.retentionDaysHint')}</small>
+            </label>
+            {storage && (
+              <div
+                className="field field-full"
+                style={{
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface-alt)',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <span>{t('set.storageTitle')}</span>
+                  <small className="muted">
+                    {t('set.storageSummary', {
+                      size: formatBytes(storage.db_size_bytes),
+                      closed: storage.closed_connections.toLocaleString(),
+                      buckets: storage.traffic_bucket_rows.toLocaleString(),
+                    })}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  disabled={compacting}
+                  onClick={handleCompact}
+                >
+                  {compacting ? t('set.compacting') : t('set.compactBtn')}
+                </button>
+              </div>
+            )}
           </div>
           {msg && <div className={`modal-msg${msg.ok ? ' ok' : ''}`}>{msg.text}</div>}
           <div className="modal-foot">

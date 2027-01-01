@@ -266,15 +266,35 @@ export interface DrilldownData {
   processes: Array<{ process: string; process_path: string; total_bytes: number }>;
 }
 
+export interface StorageStats {
+  db_size_bytes: number;
+  freelist_bytes: number;
+  active_connections: number;
+  closed_connections: number;
+  traffic_bucket_rows: number;
+}
+
+export interface StorageCompactResult {
+  pruned_connections: number;
+  pruned_minute_buckets: number;
+  rolled_up_bucket_rows: number;
+  rolled_up_days: number;
+  compacted: boolean;
+  before_bytes: number;
+  after_bytes: number;
+}
+
 export interface SettingsData {
   config: {
     target_chain: string;
     billing_reset_day: number;
     monthly_cap_gb: number;
     monthly_target_gb: number;
+    connection_retention_days: number;
   };
   cycle: { start_date: string; end_date: string };
   cycle_offset: { offset_gb: number; note: string };
+  storage?: StorageStats;
 }
 
 export interface CodexRateLimitWindow {
@@ -522,6 +542,8 @@ export const api = {
     getJson<{ total: number; limit: number; offset: number; items: ConnectionRow[] }>('/api/connections', params),
   fetchSettings: () => getJson<SettingsData>('/api/settings'),
   saveSettings: (payload: Record<string, unknown>) => postJson<SettingsData>('/api/settings', payload),
+  compactStorage: () =>
+    postJson<{ ok: boolean; result: StorageCompactResult; storage: StorageStats }>('/api/storage/compact', {}),
   buildExportUrl: (kind: string, range: string, scope: string, groupRoot: boolean) => {
     const url = new URL('/api/export.csv', window.location.origin);
     url.searchParams.set('kind', kind);

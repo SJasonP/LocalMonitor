@@ -588,7 +588,7 @@ func (c *Collector) Start(parentCtx context.Context) {
 		defer close(c.done)
 		log.Println("clash collector started")
 		lastFlush := time.Now()
-		lastPrune := time.Now()
+		lastPrune := time.Now().Add(-pruneInterval + 10*time.Second)
 		backoff := 2 * time.Second
 
 		for {
@@ -614,8 +614,22 @@ func (c *Collector) Start(parentCtx context.Context) {
 				}
 			}
 			if now.Sub(lastPrune) >= pruneInterval {
-				if deleted, err := c.store.PruneOldConnections(cfg.ConnectionRetentionDays); err == nil && deleted > 0 {
-					log.Printf("clash collector: pruned %d closed connections older than %d days", deleted, cfg.ConnectionRetentionDays)
+				res, err := c.store.MaintainStorage(cfg.ConnectionRetentionDays, false)
+				if err != nil {
+					log.Printf("clash collector: storage maintenance failed: %v", err)
+				} else if res.PrunedConnections > 0 || res.PrunedMinuteBuckets > 0 || res.RolledUpBucketRows > 0 || res.Compacted {
+					if res.Compacted {
+						log.Printf(
+							"clash collector: storage maintenance pruned %d conns, %d minute buckets, rolled up %d rows (%d days), compacted %.1f MB -> %.1f MB",
+							res.PrunedConnections, res.PrunedMinuteBuckets, res.RolledUpBucketRows, res.RolledUpDays,
+							float64(res.BeforeBytes)/(1024*1024), float64(res.AfterBytes)/(1024*1024),
+						)
+					} else {
+						log.Printf(
+							"clash collector: storage maintenance pruned %d conns, %d minute buckets, rolled up %d rows (%d days)",
+							res.PrunedConnections, res.PrunedMinuteBuckets, res.RolledUpBucketRows, res.RolledUpDays,
+						)
+					}
 				}
 				lastPrune = now
 			}

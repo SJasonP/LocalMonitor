@@ -40,7 +40,7 @@ func DefaultConfig() Config {
 		BillingResetDay:         1,
 		PollIntervalSec:         1.0,
 		FlushIntervalSec:        3.0,
-		ConnectionRetentionDays: 60,
+		ConnectionRetentionDays: 3,
 	}
 }
 
@@ -132,8 +132,8 @@ func (s *ConfigStore) Update(updates map[string]any) (Config, error) {
 		case "connection_retention_days":
 			num, ok := toFloat(v)
 			days := int(num)
-			if !ok || days < 1 || days > 3650 {
-				return Config{}, errors.New("connection_retention_days 必须在 1 到 3650 之间")
+			if !ok || days < 0 || days > 365 {
+				return Config{}, errors.New("connection_retention_days 必须在 0 到 365 之间")
 			}
 			clean[k] = days
 		case "mihomo_unix_socket", "mihomo_http_url", "mihomo_secret":

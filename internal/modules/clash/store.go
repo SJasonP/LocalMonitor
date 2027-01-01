@@ -606,22 +606,3 @@ func (s *Store) SetCycleOffset(cycleID string, offsetBytes int64, note string) (
 	}
 	return s.GetCycleOffset(cycleID), nil
 }
-
-func (s *Store) PruneOldConnections(retentionDays int) (int64, error) {
-	if retentionDays < 1 {
-		retentionDays = 1
-	}
-	cutoff := time.Now().AddDate(0, 0, -retentionDays).Format(time.RFC3339)
-	s.db.WriteMu.Lock()
-	defer s.db.WriteMu.Unlock()
-	res, err := s.db.SQL.Exec(
-		`DELETE FROM connections WHERE closed_at IS NOT NULL AND closed_at < ?`,
-		cutoff,
-	)
-	if err != nil {
-		return 0, err
-	}
-	minuteCutoff := time.Now().AddDate(0, 0, -30).Format("2006-01-02")
-	_, _ = s.db.SQL.Exec(`DELETE FROM traffic_minute_buckets WHERE bucket_date < ?`, minuteCutoff)
-	return res.RowsAffected()
-}
