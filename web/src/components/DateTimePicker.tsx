@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface DateTimePickerProps {
   value: Date;
@@ -7,7 +8,9 @@ interface DateTimePickerProps {
   resetPreset?: { unixSec: number; label: string };
 }
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEKDAYS_ZH = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEKDAYS_EN = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const QUICK_MINUTES = [0, 5, 15, 30, 45];
 
 function pad2(n: number): string {
@@ -19,6 +22,7 @@ function formatDisplay(d: Date): string {
 }
 
 export function DateTimePicker({ value, onChange, resetPreset }: DateTimePickerProps) {
+  const { lang, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [viewYear, setViewYear] = useState(value.getFullYear());
   const [viewMonth, setViewMonth] = useState(value.getMonth());
@@ -47,14 +51,11 @@ export function DateTimePicker({ value, onChange, resetPreset }: DateTimePickerP
 
   const calendarCells = useMemo(() => {
     const first = new Date(viewYear, viewMonth, 1);
-    const startOffset = (first.getDay() + 6) % 7; // Monday = 0
+    const startOffset = (first.getDay() + 6) % 7;
     const startDate = new Date(viewYear, viewMonth, 1 - startOffset);
     return Array.from({ length: 42 }, (_, i) => {
       const d = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
-      return {
-        date: d,
-        inMonth: d.getMonth() === viewMonth,
-      };
+      return { date: d, inMonth: d.getMonth() === viewMonth };
     });
   }, [viewYear, viewMonth]);
 
@@ -90,6 +91,9 @@ export function DateTimePicker({ value, onChange, resetPreset }: DateTimePickerP
     setOpen(false);
   };
 
+  const weekdays = lang === 'zh-CN' ? WEEKDAYS_ZH : WEEKDAYS_EN;
+  const monthHeader = lang === 'zh-CN' ? `${viewYear} 年 ${viewMonth + 1} 月` : `${MONTHS_EN[viewMonth]} ${viewYear}`;
+
   return (
     <div ref={rootRef} className="cselect-root full">
       <button
@@ -101,23 +105,23 @@ export function DateTimePicker({ value, onChange, resetPreset }: DateTimePickerP
           <CalendarClock size={15} className="muted" />
           <span className="mono" style={{ fontSize: 13, fontWeight: 600 }}>{formatDisplay(value)}</span>
         </span>
-        <span className="small muted">选择时间</span>
+        <span className="small muted">{t('dtp.pickTime')}</span>
       </button>
 
       {open && (
-        <div className="dtp-popover" role="dialog" aria-label="选择触发日期与时间">
+        <div className="dtp-popover" role="dialog" aria-label={t('dtp.dialogAria')}>
           <div className="dtp-header">
-            <button type="button" className="dtp-nav-btn" aria-label="上个月" onClick={() => shiftMonth(-1)}>
+            <button type="button" className="dtp-nav-btn" aria-label={t('dtp.prevMonth')} onClick={() => shiftMonth(-1)}>
               <ChevronLeft size={14} />
             </button>
-            <span>{viewYear} 年 {viewMonth + 1} 月</span>
-            <button type="button" className="dtp-nav-btn" aria-label="下个月" onClick={() => shiftMonth(1)}>
+            <span>{monthHeader}</span>
+            <button type="button" className="dtp-nav-btn" aria-label={t('dtp.nextMonth')} onClick={() => shiftMonth(1)}>
               <ChevronRight size={14} />
             </button>
           </div>
 
           <div className="dtp-grid">
-            {WEEKDAYS.map((w) => (
+            {weekdays.map((w) => (
               <div key={w} className="dtp-weekday">{w}</div>
             ))}
             {calendarCells.map((cell, i) => (
@@ -139,7 +143,7 @@ export function DateTimePicker({ value, onChange, resetPreset }: DateTimePickerP
           </div>
 
           <div className="dtp-time-row">
-            <span className="small muted">时间</span>
+            <span className="small muted">{t('dtp.time')}</span>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <div className="dtp-stepper">
                 <button type="button" className="dtp-step-btn" onClick={() => setHour(value.getHours() - 1)}>−</button>
@@ -172,7 +176,7 @@ export function DateTimePicker({ value, onChange, resetPreset }: DateTimePickerP
                 setOpen(false);
               }}
             >
-              +15分钟
+              {t('dtp.plus15m')}
             </button>
             <button
               type="button"
@@ -182,10 +186,10 @@ export function DateTimePicker({ value, onChange, resetPreset }: DateTimePickerP
                 setOpen(false);
               }}
             >
-              +1小时
+              {t('dtp.plus1h')}
             </button>
             <button type="button" className="dtp-chip" onClick={applyTomorrow4AM}>
-              明日 04:05
+              {t('dtp.tomorrow4am')}
             </button>
             {resetPreset && (
               <button

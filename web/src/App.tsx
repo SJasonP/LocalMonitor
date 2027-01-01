@@ -21,16 +21,13 @@ import { SettingsModal } from './components/SettingsModal';
 import { CodexPanel } from './components/CodexPanel';
 import { AIUsagePanel } from './components/AIUsagePanel';
 import { CustomSelect } from './components/CustomSelect';
+import { useI18n, type Lang } from './i18n';
+import type { I18nKey } from './i18n/en';
 
-const RANGES = [
-  { key: 'cycle', label: '本周期' },
-  { key: 'today', label: '今天' },
-  { key: '7d', label: '近7天' },
-  { key: '30d', label: '近30天' },
-  { key: 'prev_cycle', label: '上周期' },
-];
+const RANGE_KEYS = ['cycle', 'today', '7d', '30d', 'prev_cycle'] as const;
 
 export default function App() {
+  const { lang, setLang, t } = useI18n();
   const [modules, setModules] = useState<ModuleMeta[]>([]);
   const [activeModule, setActiveModule] = useState('clash');
 
@@ -120,9 +117,9 @@ export default function App() {
       if (!hourlyDate) setHourlyDate(ov.today.date);
       await Promise.all([refreshHourly(targetDate), refreshConnections()]);
     } catch (err) {
-      setError(`加载监控数据失败：${err instanceof Error ? err.message : String(err)}`);
+      setError(t('topbar.loadError', { msg: err instanceof Error ? err.message : String(err) }));
     }
-  }, [range, scope, groupRoot, hourlyDate, refreshHourly, refreshConnections]);
+  }, [range, scope, groupRoot, hourlyDate, refreshHourly, refreshConnections, t]);
 
   useEffect(() => {
     refreshAll();
@@ -166,6 +163,12 @@ export default function App() {
   const targetChain = overview?.quota.target_chain || 'PROXY';
   const live = overview?.live;
 
+  const moduleLabel = (m: ModuleMeta) => {
+    const key = `mod.${m.id}` as I18nKey;
+    const translated = t(key);
+    return translated === key ? m.name : translated;
+  };
+
   return (
     <>
       <header className="topbar">
@@ -178,7 +181,7 @@ export default function App() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <h1 className="brand-title">LocalMonitor</h1>
                 {modules.length > 0 && (
-                  <div className="segmented" role="tablist" aria-label="监控模块">
+                  <div className="segmented" role="tablist" aria-label={t('topbar.modulesAria')}>
                     {modules.map((m) => (
                       <button
                         key={m.id}
@@ -188,7 +191,7 @@ export default function App() {
                         className={`seg-btn${activeModule === m.id ? ' active' : ''}`}
                         onClick={() => setActiveModule(m.id)}
                       >
-                        {m.name}
+                        {moduleLabel(m)}
                       </button>
                     ))}
                   </div>
@@ -198,10 +201,17 @@ export default function App() {
                 <span className={`status-dot ${live ? (live.connected ? 'ok' : 'err') : ''}`} />
                 <span>
                   {!live
-                    ? '正在连接 mihomo...'
+                    ? t('topbar.connecting')
                     : live.connected
-                      ? `已连接 mihomo ${live.mihomo_version || ''} · 活跃 ${live.active_conns} 连接（${targetChain}: ${live.active_target_conns}）`
-                      : `未连接 mihomo${live.error_msg ? ' · ' + live.error_msg.slice(0, 48) : ''}`}
+                      ? t('topbar.connected', {
+                          version: live.mihomo_version || '',
+                          active: live.active_conns,
+                          chain: targetChain,
+                          target: live.active_target_conns,
+                        })
+                      : t('topbar.disconnected', {
+                          err: live.error_msg ? ' · ' + live.error_msg.slice(0, 48) : '',
+                        })}
                 </span>
               </div>
             </div>
@@ -211,39 +221,51 @@ export default function App() {
             {activeModule === 'clash' && (
               <>
                 <CustomSelect
-                  ariaLabel="流量范围"
+                  ariaLabel={t('topbar.scopeAria')}
                   value={scope}
                   onChange={(val) => {
                     setScope(val);
                     setConnOffset(0);
                   }}
                   options={[
-                    { value: 'target', label: `指定链路 (${targetChain})` },
-                    { value: 'all', label: '全部流量 (排除底层中转)' },
+                    { value: 'target', label: t('topbar.scopeTarget', { chain: targetChain }) },
+                    { value: 'all', label: t('topbar.scopeAll') },
                     ...(overview?.groups || [])
                       .filter((g) => g !== targetChain)
-                      .map((g) => ({ value: `group:${g}`, label: `策略组: ${g}` })),
+                      .map((g) => ({ value: `group:${g}`, label: t('topbar.scopeGroup', { group: g }) })),
                   ]}
                 />
 
-                <div className="segmented" role="group" aria-label="时间范围">
-                  {RANGES.map((r) => (
+                <div className="segmented" role="group" aria-label={t('topbar.rangeAria')}>
+                  {RANGE_KEYS.map((rk) => (
                     <button
-                      key={r.key}
+                      key={rk}
                       type="button"
-                      className={`seg-btn${range === r.key ? ' active' : ''}`}
-                      onClick={() => setRange(r.key)}
+                      className={`seg-btn${range === rk ? ' active' : ''}`}
+                      onClick={() => setRange(rk)}
                     >
-                      {r.label}
+                      {t(`range.${rk}` as I18nKey)}
                     </button>
                   ))}
                 </div>
 
-                <button type="button" className="icon-btn" title="立即刷新" aria-label="立即刷新" onClick={refreshAll}>
+                <button type="button" className="icon-btn" title={t('topbar.refresh')} aria-label={t('topbar.refresh')} onClick={refreshAll}>
                   <RefreshCw size={15} />
                 </button>
               </>
             )}
+
+            <CustomSelect
+              size="sm"
+              align="right"
+              ariaLabel={t('topbar.langAria')}
+              value={lang}
+              onChange={(v) => setLang(v as Lang)}
+              options={[
+                { value: 'en-US', label: 'English' },
+                { value: 'zh-CN', label: '简体中文' },
+              ]}
+            />
 
             {activeModule === 'clash' && (
               <>
@@ -251,8 +273,8 @@ export default function App() {
                   size="sm"
                   align="right"
                   actionMode
-                  ariaLabel="导出 CSV"
-                  placeholder="导出 CSV"
+                  ariaLabel={t('topbar.exportAria')}
+                  placeholder={t('topbar.export')}
                   value=""
                   onChange={(kind) => {
                     const a = document.createElement('a');
@@ -263,16 +285,16 @@ export default function App() {
                     a.remove();
                   }}
                   options={[
-                    { value: 'domains', label: '导出域名排行' },
-                    { value: 'apps', label: '导出应用排行' },
-                    { value: 'rules', label: '导出规则排行' },
-                    { value: 'daily', label: '导出每日趋势' },
+                    { value: 'domains', label: t('topbar.exportDomains') },
+                    { value: 'apps', label: t('topbar.exportApps') },
+                    { value: 'rules', label: t('topbar.exportRules') },
+                    { value: 'daily', label: t('topbar.exportDaily') },
                   ]}
                 />
 
                 <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
                   <Settings size={15} />
-                  设置
+                  {t('topbar.settings')}
                 </button>
               </>
             )}
@@ -345,7 +367,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        <span>LocalMonitor · 本机自托管监控平台 · 流量单位按 1 GB = 1024 MB (GiB) 计算</span>
+        <span>{t('footer.text')}</span>
       </footer>
 
       <DrilldownDrawer

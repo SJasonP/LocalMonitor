@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { formatBytes, formatBytesShort, type DailySeriesData, type HourlySeriesData } from '../api';
+import { useI18n } from '../i18n';
 import { EChart } from './EChart';
 
 interface TrendChartsProps {
@@ -11,6 +12,8 @@ interface TrendChartsProps {
 }
 
 export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onResetToday }: TrendChartsProps) {
+  const { t } = useI18n();
+
   const dailyOption = useMemo(() => {
     const days = daily?.days || [];
     const safeBudget = daily?.safe_daily_budget_bytes || 0;
@@ -24,7 +27,7 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
           const idx = params?.[0]?.dataIndex;
           const d = days[idx];
           if (!d) return '';
-          return `<strong>${d.date}</strong><br/>总计: ${formatBytes(d.total_bytes)}<br/>下载: ${formatBytes(d.download_bytes)}<br/>上传: ${formatBytes(d.upload_bytes)}<br/>新建连接: ${d.conn_count}`;
+          return `<strong>${d.date}</strong><br/>${t('trend.total')}: ${formatBytes(d.total_bytes)}<br/>${t('trend.download')}: ${formatBytes(d.download_bytes)}<br/>${t('trend.upload')}: ${formatBytes(d.upload_bytes)}<br/>${t('trend.newConns')}: ${d.conn_count}`;
         },
       },
       xAxis: {
@@ -44,7 +47,7 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
       },
       series: [
         {
-          name: '下载',
+          name: t('trend.download'),
           type: 'bar',
           stack: 'total',
           barMaxWidth: 22,
@@ -59,12 +62,12 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
             symbol: 'none',
             silent: true,
             lineStyle: { type: 'dashed', color: '#10b981', width: 1.5 },
-            label: { formatter: `预算 ${formatBytesShort(safeBudget)}`, position: 'insideEndTop', color: '#10b981', fontSize: 11 },
+            label: { formatter: t('trend.budgetLabel', { val: formatBytesShort(safeBudget) }), position: 'insideEndTop', color: '#10b981', fontSize: 11 },
             data: [{ yAxis: safeBudget }],
           } : undefined,
         },
         {
-          name: '上传',
+          name: t('trend.upload'),
           type: 'bar',
           stack: 'total',
           barMaxWidth: 22,
@@ -73,7 +76,7 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
         },
       ],
     };
-  }, [daily, selectedDate]);
+  }, [daily, selectedDate, t]);
 
   const hourlyOption = useMemo(() => {
     const hours = hourly?.hours || [];
@@ -86,7 +89,7 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
           const idx = params?.[0]?.dataIndex;
           const h = hours[idx];
           if (!h) return '';
-          return `<strong>${hourly?.date || ''} ${h.hour}</strong><br/>总计: ${formatBytes(h.total_bytes)}<br/>下载: ${formatBytes(h.download_bytes)}<br/>上传: ${formatBytes(h.upload_bytes)}<br/>新建连接: ${h.conn_count}`;
+          return `<strong>${hourly?.date || ''} ${h.hour}</strong><br/>${t('trend.total')}: ${formatBytes(h.total_bytes)}<br/>${t('trend.download')}: ${formatBytes(h.download_bytes)}<br/>${t('trend.upload')}: ${formatBytes(h.upload_bytes)}<br/>${t('trend.newConns')}: ${h.conn_count}`;
         },
       },
       xAxis: {
@@ -102,7 +105,7 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
       },
       series: [
         {
-          name: '下载',
+          name: t('trend.download'),
           type: 'bar',
           stack: 'total',
           barMaxWidth: 16,
@@ -110,7 +113,7 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
           data: hours.map((h) => h.download_bytes),
         },
         {
-          name: '上传',
+          name: t('trend.upload'),
           type: 'bar',
           stack: 'total',
           barMaxWidth: 16,
@@ -119,20 +122,20 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
         },
       ],
     };
-  }, [hourly]);
+  }, [hourly, t]);
 
   return (
-    <section className="charts-grid" aria-label="流量趋势">
+    <section className="charts-grid" aria-label={t('trend.aria')}>
       <article className="card chart-card">
         <div className="card-head">
           <div>
-            <h2>每日流量趋势</h2>
-            <p className="muted small">点击任意一天柱体可切换右侧 24 小时分布图 · 虚线为安全日均预算</p>
+            <h2>{t('trend.dailyTitle')}</h2>
+            <p className="muted small">{t('trend.dailySub')}</p>
           </div>
           <div className="legend-inline">
-            <span className="legend-dot download" />下载
-            <span className="legend-dot upload" />上传
-            <span className="legend-line" />日均预算
+            <span className="legend-dot download" />{t('trend.download')}
+            <span className="legend-dot upload" />{t('trend.upload')}
+            <span className="legend-line" />{t('trend.budget')}
           </div>
         </div>
         <EChart option={dailyOption} height={220} onBarClick={onSelectDate} />
@@ -141,10 +144,10 @@ export function TrendCharts({ daily, hourly, selectedDate, onSelectDate, onReset
       <article className="card chart-card">
         <div className="card-head">
           <div>
-            <h2>24 小时分布</h2>
-            <p className="muted small">当前查看日期：<strong>{hourly?.date || selectedDate || '—'}</strong></p>
+            <h2>{t('trend.hourlyTitle')}</h2>
+            <p className="muted small">{t('trend.viewingDate')} <strong>{hourly?.date || selectedDate || '—'}</strong></p>
           </div>
-          <button type="button" className="link-btn" onClick={onResetToday}>回到今天</button>
+          <button type="button" className="link-btn" onClick={onResetToday}>{t('trend.backToday')}</button>
         </div>
         <EChart option={hourlyOption} height={220} />
       </article>

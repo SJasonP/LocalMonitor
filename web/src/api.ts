@@ -36,14 +36,21 @@ export function formatTime(iso: string | undefined | null): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-export function formatRelativeTime(iso: string | undefined | null): string {
+export function formatRelativeTime(iso: string | undefined | null, lang: 'en-US' | 'zh-CN' = 'en-US'): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
+  const isZh = lang === 'zh-CN';
   const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (diffSec < 60 && diffSec >= -60) return '刚刚';
-  if (diffSec >= 60 && diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
-  if (diffSec >= 3600 && diffSec < 86400) return `${Math.floor(diffSec / 3600)}小时前`;
+  if (diffSec < 60 && diffSec >= -60) return isZh ? '刚刚' : 'just now';
+  if (diffSec >= 60 && diffSec < 3600) {
+    const m = Math.floor(diffSec / 60);
+    return isZh ? `${m}分钟前` : `${m}m ago`;
+  }
+  if (diffSec >= 3600 && diffSec < 86400) {
+    const h = Math.floor(diffSec / 3600);
+    return isZh ? `${h}小时前` : `${h}h ago`;
+  }
   const pad = (x: number) => String(x).padStart(2, '0');
   const now = new Date();
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
@@ -52,7 +59,7 @@ export function formatRelativeTime(iso: string | undefined | null): string {
     d.getMonth() === yesterday.getMonth() &&
     d.getDate() === yesterday.getDate()
   ) {
-    return `昨天 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${isZh ? '昨天' : 'Yesterday'} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

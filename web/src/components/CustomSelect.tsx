@@ -23,7 +23,7 @@ export function CustomSelect({
   value,
   options,
   onChange,
-  placeholder = '请选择…',
+  placeholder = 'Select...',
   size = 'md',
   ariaLabel,
   actionMode = false,

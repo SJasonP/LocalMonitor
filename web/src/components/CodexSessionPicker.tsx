@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { formatRelativeTime, type CodexSession } from '../api';
+import { useI18n } from '../i18n';
 
 function dirBase(cwd: string): string {
   if (!cwd) return '';
@@ -16,6 +17,7 @@ interface CodexSessionPickerProps {
 }
 
 export function CodexSessionPicker({ sessions, value, onChange }: CodexSessionPickerProps) {
+  const { lang, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [previewId, setPreviewId] = useState('');
@@ -95,20 +97,20 @@ export function CodexSessionPicker({ sessions, value, onChange }: CodexSessionPi
         <div className="spicker-trigger-body">
           {selected ? (
             <>
-              {selected.hit_usage_limit && <span className="spicker-limit-pill">已限额</span>}
+              {selected.hit_usage_limit && <span className="spicker-limit-pill">{t('spicker.limited')}</span>}
               <span className="spicker-trigger-title">{selected.title || selected.id.slice(0, 8)}</span>
               {selected.cwd && <span className="spicker-trigger-meta">{dirBase(selected.cwd)}</span>}
-              <span className="spicker-trigger-meta">{formatRelativeTime(selected.updated_at_iso)}</span>
+              <span className="spicker-trigger-meta">{formatRelativeTime(selected.updated_at_iso, lang)}</span>
             </>
           ) : (
-            <span className="muted">未发现本地会话，请在下方手动输入 Thread UUID</span>
+            <span className="muted">{t('spicker.emptyTrigger')}</span>
           )}
         </div>
         <ChevronDown size={15} className="cselect-chevron" />
       </button>
 
       {open && (
-        <div className="spicker-popover" role="dialog" aria-label="选择 Codex 会话">
+        <div className="spicker-popover" role="dialog" aria-label={t('spicker.dialogAria')}>
           <div className="spicker-left">
             <div className="spicker-search-wrap">
               <Search size={14} className="muted" />
@@ -116,14 +118,14 @@ export function CodexSessionPicker({ sessions, value, onChange }: CodexSessionPi
                 ref={searchRef}
                 type="text"
                 className="spicker-search-input"
-                placeholder="搜索名称、项目目录或 UUID…"
+                placeholder={t('spicker.searchPlaceholder')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             <div className="spicker-list" role="listbox">
               {filtered.length === 0 ? (
-                <div className="empty-state" style={{ padding: 20 }}>没有匹配的会话</div>
+                <div className="empty-state" style={{ padding: 20 }}>{t('spicker.noMatch')}</div>
               ) : (
                 filtered.map((s) => {
                   const isSel = s.id === value;
@@ -144,11 +146,11 @@ export function CodexSessionPicker({ sessions, value, onChange }: CodexSessionPi
                     >
                       <div className="spicker-item-top">
                         <span className="spicker-item-title">{s.title || s.id.slice(0, 8)}</span>
-                        {s.hit_usage_limit && <span className="spicker-limit-pill">已限额</span>}
+                        {s.hit_usage_limit && <span className="spicker-limit-pill">{t('spicker.limited')}</span>}
                       </div>
                       <div className="spicker-item-sub">
                         <span className="spicker-item-dir">{dirBase(s.cwd) || s.id.slice(0, 12)}</span>
-                        <span style={{ flexShrink: 0 }}>{formatRelativeTime(s.updated_at_iso)}</span>
+                        <span style={{ flexShrink: 0 }}>{formatRelativeTime(s.updated_at_iso, lang)}</span>
                       </div>
                     </button>
                   );
@@ -168,7 +170,7 @@ export function CodexSessionPicker({ sessions, value, onChange }: CodexSessionPi
                     <span className="mono">{preview.id.slice(0, 13)}…</span>
                     {preview.cwd && <span>{dirBase(preview.cwd)}</span>}
                     {preview.rate_limits?.primary && (
-                      <span>5h 已用 {preview.rate_limits.primary.used_percent.toFixed(0)}%</span>
+                      <span>{t('spicker.used5h', { pct: preview.rate_limits.primary.used_percent.toFixed(0) })}</span>
                     )}
                   </div>
                 </div>
@@ -177,21 +179,21 @@ export function CodexSessionPicker({ sessions, value, onChange }: CodexSessionPi
                     preview.recent_messages.map((m, idx) => (
                       <div key={idx} className={`spicker-msg ${m.role}`}>
                         <div className="spicker-msg-head">
-                          <span className="spicker-msg-role">{m.role === 'user' ? '我' : 'Codex'}</span>
-                          <span>{formatRelativeTime(m.timestamp)}</span>
+                          <span className="spicker-msg-role">
+                            {m.role === 'user' ? t('spicker.roleUser') : t('spicker.roleAssistant')}
+                          </span>
+                          <span>{formatRelativeTime(m.timestamp, lang)}</span>
                         </div>
                         <div className="spicker-msg-text">{m.text}</div>
                       </div>
                     ))
                   ) : (
-                    <div className="empty-state" style={{ padding: 24 }}>
-                      该会话日志尾部暂无可预览的最近消息
-                    </div>
+                    <div className="empty-state" style={{ padding: 24 }}>{t('spicker.noMsgs')}</div>
                   )}
                 </div>
               </>
             ) : (
-              <div className="empty-state" style={{ padding: 24 }}>悬停左侧会话查看最近消息</div>
+              <div className="empty-state" style={{ padding: 24 }}>{t('spicker.hoverHint')}</div>
             )}
           </div>
         </div>

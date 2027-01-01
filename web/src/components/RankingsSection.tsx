@@ -1,4 +1,5 @@
 import { formatBytes, formatPct, type AppRankItem, type DomainRankItem, type RuleRankItem } from '../api';
+import { useI18n } from '../i18n';
 
 interface RankingsSectionProps {
   apps: AppRankItem[];
@@ -52,30 +53,35 @@ export function RankingsSection({
   onToggleGroupRoot,
   onDrilldown,
 }: RankingsSectionProps) {
+  const { t } = useI18n();
   const maxApp = apps[0]?.total_bytes || 0;
   const maxDom = domains[0]?.total_bytes || 0;
   const maxRule = rules[0]?.total_bytes || 0;
 
   return (
     <>
-      <section className="rankings-grid" aria-label="归因排行">
+      <section className="rankings-grid" aria-label={t('rank.aria')}>
         <article className="card">
           <div className="card-head">
             <div>
-              <h2>应用程序排行</h2>
-              <p className="muted small">点击任意应用查看它访问的域名和命中规则</p>
+              <h2>{t('rank.appsTitle')}</h2>
+              <p className="muted small">{t('rank.appsSub')}</p>
             </div>
             <span className="muted small">Top {apps.length}</span>
           </div>
           <div className="rank-list">
             {apps.length === 0 ? (
-              <div className="empty-state">暂无记录</div>
+              <div className="empty-state">{t('rank.empty')}</div>
             ) : (
               apps.map((x) => (
                 <RankBar
                   key={x.app_name}
                   title={x.app_name}
-                  leftMeta={x.top_domain ? `主要域名: ${x.top_domain}` : `${x.conn_count} 次连接`}
+                  leftMeta={
+                    x.top_domain
+                      ? t('rank.primaryDomain', { host: x.top_domain })
+                      : t('rank.connCount', { n: x.conn_count })
+                  }
                   totalBytes={x.total_bytes}
                   sharePct={x.share_pct}
                   maxBytes={maxApp}
@@ -89,8 +95,8 @@ export function RankingsSection({
         <article className="card">
           <div className="card-head">
             <div>
-              <h2>域名 / 目标排行</h2>
-              <p className="muted small">点击任意域名查看发起应用和匹配规则</p>
+              <h2>{t('rank.domainsTitle')}</h2>
+              <p className="muted small">{t('rank.domainsSub')}</p>
             </div>
             <div className="conn-filters">
               <label className="checkbox-label">
@@ -99,23 +105,24 @@ export function RankingsSection({
                   checked={groupRoot}
                   onChange={(e) => onToggleGroupRoot(e.target.checked)}
                 />
-                <span>按主域名归并</span>
+                <span>{t('rank.groupRoot')}</span>
               </label>
-              <span className="muted small">{groupRoot ? '主域名 ' : ''}Top {domains.length}</span>
+              <span className="muted small">{groupRoot ? t('rank.rootPrefix') : ''}Top {domains.length}</span>
             </div>
           </div>
           <div className="rank-list">
             {domains.length === 0 ? (
-              <div className="empty-state">暂无记录</div>
+              <div className="empty-state">{t('rank.empty')}</div>
             ) : (
               domains.map((x) => {
-                const prefix = x.grouped_root && x.subdomain_count > 1 ? `${x.subdomain_count} 个子域名 · ` : '';
+                const prefix =
+                  x.grouped_root && x.subdomain_count > 1 ? t('rank.subdomains', { n: x.subdomain_count }) : '';
                 return (
                   <RankBar
                     key={x.host}
                     mono
                     title={x.host}
-                    leftMeta={`${prefix}${x.top_app || '未知应用'}${x.top_rule ? ' · ' + x.top_rule : ''}`}
+                    leftMeta={`${prefix}${x.top_app || t('rank.unknownApp')}${x.top_rule ? ' · ' + x.top_rule : ''}`}
                     totalBytes={x.total_bytes}
                     sharePct={x.share_pct}
                     maxBytes={maxDom}
@@ -128,24 +135,27 @@ export function RankingsSection({
         </article>
       </section>
 
-      <section className="card" aria-label="规则归因">
+      <section className="card" aria-label={t('rank.rulesAria')}>
         <div className="card-head">
           <div>
-            <h2>Clash 规则归因</h2>
-            <p className="muted small">清楚定位是哪条分流规则把流量送进了指定链路（点击查看触发应用与域名）</p>
+            <h2>{t('rank.rulesTitle')}</h2>
+            <p className="muted small">{t('rank.rulesSub')}</p>
           </div>
           <span className="muted small">Top {rules.length}</span>
         </div>
         <div className="rank-list rank-list-grid">
           {rules.length === 0 ? (
-            <div className="empty-state">暂无记录</div>
+            <div className="empty-state">{t('rank.empty')}</div>
           ) : (
             rules.map((x, idx) => (
               <RankBar
                 key={`${x.raw_rule}:${x.rule_payload}:${idx}`}
                 mono
                 title={x.rule_payload ? `${x.rule}: ${x.rule_payload}` : x.rule}
-                leftMeta={`主要: ${x.top_app || '—'}${x.top_domain ? ' / ' + x.top_domain : ''}`}
+                leftMeta={t('rank.mainMeta', {
+                  app: x.top_app || '—',
+                  dom: x.top_domain ? ' / ' + x.top_domain : '',
+                })}
                 totalBytes={x.total_bytes}
                 sharePct={x.share_pct}
                 maxBytes={maxRule}

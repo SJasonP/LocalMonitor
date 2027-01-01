@@ -1,4 +1,5 @@
 import { formatBytes, formatTime, type ConnectionRow } from '../api';
+import { useI18n } from '../i18n';
 import { CustomSelect } from './CustomSelect';
 
 interface ConnectionsTableProps {
@@ -28,21 +29,22 @@ export function ConnectionsTable({
   onSortChange,
   onPageChange,
 }: ConnectionsTableProps) {
+  const { t } = useI18n();
   const start = total === 0 ? 0 : offset + 1;
   const end = Math.min(total, offset + items.length);
 
   return (
-    <section className="card" aria-label="连接明细">
+    <section className="card" aria-label={t('conn.aria')}>
       <div className="card-head conn-head">
         <div>
-          <h2>连接明细探索器</h2>
-          <p className="muted small">共匹配 {total} 条连接记录</p>
+          <h2>{t('conn.title')}</h2>
+          <p className="muted small">{t('conn.matched', { n: total })}</p>
         </div>
         <div className="conn-filters">
           <input
             type="search"
             className="input"
-            placeholder="搜索应用、域名、规则或 IP..."
+            placeholder={t('conn.searchPlaceholder')}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
           />
@@ -52,17 +54,17 @@ export function ConnectionsTable({
               checked={activeOnly}
               onChange={(e) => onActiveOnlyChange(e.target.checked)}
             />
-            <span>仅活跃</span>
+            <span>{t('conn.activeOnly')}</span>
           </label>
           <CustomSelect
             size="sm"
             align="right"
-            ariaLabel="连接排序"
+            ariaLabel={t('conn.sortAria')}
             value={sortBy}
             onChange={onSortChange}
             options={[
-              { value: 'total', label: '按总流量' },
-              { value: 'recent', label: '按最近活跃' },
+              { value: 'total', label: t('conn.sortTotal') },
+              { value: 'recent', label: t('conn.sortRecent') },
             ]}
           />
         </div>
@@ -72,21 +74,21 @@ export function ConnectionsTable({
         <table className="data-table">
           <thead>
             <tr>
-              <th>状态</th>
-              <th>应用 / 进程</th>
-              <th>目标域名 / IP</th>
-              <th>链路节点</th>
-              <th>命中规则</th>
-              <th className="num">上传</th>
-              <th className="num">下载</th>
-              <th className="num">总计</th>
-              <th>最近活跃</th>
+              <th>{t('conn.colStatus')}</th>
+              <th>{t('conn.colApp')}</th>
+              <th>{t('conn.colHost')}</th>
+              <th>{t('conn.colNode')}</th>
+              <th>{t('conn.colRule')}</th>
+              <th className="num">{t('conn.colUp')}</th>
+              <th className="num">{t('conn.colDown')}</th>
+              <th className="num">{t('conn.colTotal')}</th>
+              <th>{t('conn.colLastSeen')}</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={9} className="empty-state">暂无符合条件的连接记录</td>
+                <td colSpan={9} className="empty-state">{t('conn.empty')}</td>
               </tr>
             ) : (
               items.map((c) => {
@@ -98,7 +100,7 @@ export function ConnectionsTable({
                 return (
                   <tr key={c.id}>
                     <td>
-                      <span className={isLive ? 'pill-live' : 'pill-closed'}>{isLive ? '活跃' : '已关闭'}</span>
+                      <span className={isLive ? 'pill-live' : 'pill-closed'}>{isLive ? t('conn.live') : t('conn.closed')}</span>
                     </td>
                     <td>
                       <div className="cell-main" title={c.app_name}>{c.app_name}</div>
@@ -134,7 +136,7 @@ export function ConnectionsTable({
           disabled={offset <= 0}
           onClick={() => onPageChange(Math.max(0, offset - limit))}
         >
-          上一页
+          {t('conn.prevPage')}
         </button>
         <span className="muted small">{start}–{end} / {total}</span>
         <button
@@ -143,7 +145,7 @@ export function ConnectionsTable({
           disabled={offset + limit >= total}
           onClick={() => onPageChange(offset + limit)}
         >
-          下一页
+          {t('conn.nextPage')}
         </button>
       </div>
     </section>

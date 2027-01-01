@@ -1,12 +1,7 @@
 import { X } from 'lucide-react';
 import { formatBytes, formatPct, type DrilldownData } from '../api';
-
-const KIND_LABELS: Record<string, string> = {
-  app: '应用下钻分析',
-  domain: '域名下钻分析',
-  root_domain: '主域名下钻分析',
-  rule: '规则下钻分析',
-};
+import { useI18n } from '../i18n';
+import type { I18nKey } from '../i18n/en';
 
 interface DrilldownDrawerProps {
   open: boolean;
@@ -19,25 +14,35 @@ interface DrilldownDrawerProps {
 }
 
 export function DrilldownDrawer({ open, loading, error, title, kind, data, onClose }: DrilldownDrawerProps) {
+  const { t } = useI18n();
   if (!open) return null;
+
+  const kindKey = `dd.${kind}` as I18nKey;
+  const kindLabel = t(kindKey) === kindKey ? t('dd.default') : t(kindKey);
 
   return (
     <>
       <div className="backdrop" onClick={onClose} />
-      <aside className="drawer" aria-label="详情下钻">
+      <aside className="drawer" aria-label={t('dd.aria')}>
         <div className="drawer-head">
           <div>
-            <div className="eyebrow">{KIND_LABELS[kind] || '详情'}</div>
+            <div className="eyebrow">{kindLabel}</div>
             <h3 className="drawer-title">{title}</h3>
             <div className="muted small">
               {loading
-                ? '加载中...'
+                ? t('dd.loading')
                 : data
-                  ? `${data.range} · 总计 ${formatBytes(data.total_bytes)}（↑ ${formatBytes(data.upload_bytes)} / ↓ ${formatBytes(data.download_bytes)}）· ${data.conn_count} 连接`
+                  ? t('dd.summary', {
+                      range: data.range,
+                      total: formatBytes(data.total_bytes),
+                      up: formatBytes(data.upload_bytes),
+                      down: formatBytes(data.download_bytes),
+                      conns: data.conn_count,
+                    })
                   : ''}
             </div>
           </div>
-          <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={t('dd.close')} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -48,7 +53,7 @@ export function DrilldownDrawer({ open, loading, error, title, kind, data, onClo
             <>
               {data.by_app.length > 0 && (
                 <div className="drawer-section">
-                  <h4>发起应用分布</h4>
+                  <h4>{t('dd.byApp')}</h4>
                   <div className="mini-list">
                     {data.by_app.map((r) => (
                       <div className="mini-row" key={r.label}>
@@ -62,7 +67,7 @@ export function DrilldownDrawer({ open, loading, error, title, kind, data, onClo
 
               {data.by_domain.length > 0 && (
                 <div className="drawer-section">
-                  <h4>访问域名分布</h4>
+                  <h4>{t('dd.byDomain')}</h4>
                   <div className="mini-list">
                     {data.by_domain.map((r) => (
                       <div className="mini-row" key={r.label}>
@@ -76,7 +81,7 @@ export function DrilldownDrawer({ open, loading, error, title, kind, data, onClo
 
               {data.by_rule.length > 0 && (
                 <div className="drawer-section">
-                  <h4>命中规则分布</h4>
+                  <h4>{t('dd.byRule')}</h4>
                   <div className="mini-list">
                     {data.by_rule.map((r, i) => {
                       const lbl = r.rule_payload ? `${r.rule}: ${r.rule_payload}` : (r.rule || '(no rule)');
@@ -93,7 +98,7 @@ export function DrilldownDrawer({ open, loading, error, title, kind, data, onClo
 
               {data.processes.length > 0 && (
                 <div className="drawer-section">
-                  <h4>涉及的底层进程与路径</h4>
+                  <h4>{t('dd.processes')}</h4>
                   <div className="mini-list">
                     {data.processes.map((p, i) => (
                       <div className="mini-row" key={`${p.process}-${i}`} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}>
@@ -102,7 +107,7 @@ export function DrilldownDrawer({ open, loading, error, title, kind, data, onClo
                           <span className="mini-row-val">{formatBytes(p.total_bytes)}</span>
                         </div>
                         <div className="small muted mono" style={{ wordBreak: 'break-all' }}>
-                          {p.process_path || '无路径信息'}
+                          {p.process_path || t('dd.noPath')}
                         </div>
                       </div>
                     ))}
