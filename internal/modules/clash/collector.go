@@ -161,6 +161,7 @@ type Collector struct {
 	activeCache        map[string]ConnRecord
 	pendingConns       map[string]ConnRecord
 	pendingBuckets     map[BucketKey]*BucketDelta
+	pendingMinutes     map[MinuteBucketKey]*MinuteBucketDelta
 	pendingClosed      map[string]string
 	pendingAudit       map[AuditBucketKey]*AuditBucketDelta
 	auditStateDirty    bool
@@ -191,6 +192,7 @@ func NewCollector(store *Store, cfg *core.ConfigStore, client *MihomoClient) *Co
 		activeCache:        make(map[string]ConnRecord),
 		pendingConns:       make(map[string]ConnRecord),
 		pendingBuckets:     make(map[BucketKey]*BucketDelta),
+		pendingMinutes:     make(map[MinuteBucketKey]*MinuteBucketDelta),
 		pendingClosed:      make(map[string]string),
 		pendingAudit:       make(map[AuditBucketKey]*AuditBucketDelta),
 		dailyHosts:         make(map[string]struct{}),
@@ -253,6 +255,7 @@ func (c *Collector) ProcessSnapshot(
 	nowISO := now.Format(time.RFC3339Nano)
 	nowTS := float64(now.UnixNano()) / 1e9
 	bucketHour := now.Format("2006-01-02 15:00:00")
+	bucketMinute := now.Format("2006-01-02 15:04")
 	bucketDate := now.Format("2006-01-02")
 
 	hasTotals := payload.UploadTotal != nil || payload.DownloadTotal != nil
@@ -400,6 +403,22 @@ func (c *Collector) ProcessSnapshot(
 				agg.DownloadBytes += deltaDown
 				agg.ConnCount += isNew
 			}
+			if !isUnderlay && (deltaUp > 0 || deltaDown > 0) {
+				mKey := MinuteBucketKey{
+					BucketMinute:  bucketMinute,
+					BucketDate:    bucketDate,
+					AppName:       rec.AppName,
+					EffectiveHost: bHost,
+				}
+				if ma, ok := c.pendingMinutes[mKey]; !ok {
+					c.pendingMinutes[mKey] = &MinuteBucketDelta{
+						Key: mKey, UploadBytes: deltaUp, DownloadBytes: deltaDown,
+					}
+				} else {
+					ma.UploadBytes += deltaUp
+					ma.DownloadBytes += deltaDown
+				}
+			}
 		}
 	}
 
@@ -475,6 +494,12 @@ func (c *Collector) Flush(forceHeartbeat bool) error {
 	}
 	clear(c.pendingBuckets)
 
+	minutes := make([]MinuteBucketDelta, 0, len(c.pendingMinutes))
+	for _, mb := range c.pendingMinutes {
+		minutes = append(minutes, *mb)
+	}
+	clear(c.pendingMinutes)
+
 	closed := make([]ClosedUpdate, 0, len(c.pendingClosed))
 	for id, ts := range c.pendingClosed {
 		closed = append(closed, ClosedUpdate{ID: id, ClosedAt: ts})
@@ -507,7 +532,7 @@ func (c *Collector) Flush(forceHeartbeat bool) error {
 	}
 	c.mu.Unlock()
 
-	return c.store.FlushBatch(conns, buckets, closed, audits, auditState, hb)
+	return c.store.FlushBatch(conns, buckets, closed, audits, auditState, hb, minutes...)
 }
 
 func (c *Collector) recordError(msg string) {

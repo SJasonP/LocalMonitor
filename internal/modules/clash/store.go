@@ -102,6 +102,17 @@ CREATE TABLE IF NOT EXISTS collector_audit_state (
     last_download_total INTEGER NOT NULL DEFAULT 0,
     recent_gaps_json TEXT NOT NULL DEFAULT '[]'
 );
+
+CREATE TABLE IF NOT EXISTS traffic_minute_buckets (
+    bucket_minute TEXT NOT NULL,
+    bucket_date TEXT NOT NULL,
+    app_name TEXT NOT NULL,
+    effective_host TEXT NOT NULL,
+    upload_bytes INTEGER NOT NULL DEFAULT 0,
+    download_bytes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (bucket_minute, app_name, effective_host)
+);
+CREATE INDEX IF NOT EXISTS idx_minute_buckets_date ON traffic_minute_buckets (bucket_date);
 `
 
 type ConnRecord struct {
@@ -155,6 +166,19 @@ type BucketDelta struct {
 type AuditBucketKey struct {
 	BucketHour string
 	BucketDate string
+}
+
+type MinuteBucketKey struct {
+	BucketMinute  string
+	BucketDate    string
+	AppName       string
+	EffectiveHost string
+}
+
+type MinuteBucketDelta struct {
+	Key           MinuteBucketKey
+	UploadBytes   int64
+	DownloadBytes int64
 }
 
 type AuditBucketDelta struct {
@@ -274,8 +298,9 @@ func (s *Store) FlushBatch(
 	auditBuckets []AuditBucketDelta,
 	auditState *AuditState,
 	hb *Heartbeat,
+	minuteBuckets ...MinuteBucketDelta,
 ) error {
-	if len(conns) == 0 && len(buckets) == 0 && len(closed) == 0 && len(auditBuckets) == 0 && auditState == nil && hb == nil {
+	if len(conns) == 0 && len(buckets) == 0 && len(closed) == 0 && len(auditBuckets) == 0 && auditState == nil && hb == nil && len(minuteBuckets) == 0 {
 		return nil
 	}
 	s.db.WriteMu.Lock()
@@ -392,6 +417,30 @@ func (s *Store) FlushBatch(
 		}
 		for _, c := range closed {
 			if _, err = stmt.Exec(c.ClosedAt, c.ClosedAt, c.ClosedAt, c.ID); err != nil {
+				_ = stmt.Close()
+				return err
+			}
+		}
+		_ = stmt.Close()
+	}
+
+	if len(minuteBuckets) > 0 {
+		stmt, err2 := tx.Prepare(`
+			INSERT INTO traffic_minute_buckets (
+				bucket_minute, bucket_date, app_name, effective_host, upload_bytes, download_bytes
+			) VALUES (?,?,?,?,?,?)
+			ON CONFLICT(bucket_minute, app_name, effective_host) DO UPDATE SET
+				upload_bytes = upload_bytes + excluded.upload_bytes,
+				download_bytes = download_bytes + excluded.download_bytes`)
+		if err2 != nil {
+			err = err2
+			return err
+		}
+		for _, mb := range minuteBuckets {
+			if _, err = stmt.Exec(
+				mb.Key.BucketMinute, mb.Key.BucketDate, mb.Key.AppName, mb.Key.EffectiveHost,
+				mb.UploadBytes, mb.DownloadBytes,
+			); err != nil {
 				_ = stmt.Close()
 				return err
 			}
@@ -572,5 +621,7 @@ func (s *Store) PruneOldConnections(retentionDays int) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	minuteCutoff := time.Now().AddDate(0, 0, -30).Format("2006-01-02")
+	_, _ = s.db.SQL.Exec(`DELETE FROM traffic_minute_buckets WHERE bucket_date < ?`, minuteCutoff)
 	return res.RowsAffected()
 }
