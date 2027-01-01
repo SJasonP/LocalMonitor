@@ -1,6 +1,7 @@
 package aiusage
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -155,5 +156,40 @@ func TestCorrelateNetworkExactSharedAndHourly(t *testing.T) {
 	}
 	if sessions[3].NetTotalBytes != 1000 || sessions[3].NetAttribution != "hourly" {
 		t.Fatalf("expected cl1 hourly 1000B, got %d (%s)", sessions[3].NetTotalBytes, sessions[3].NetAttribution)
+	}
+}
+
+func TestCodexProviderUsesRenamedName(t *testing.T) {
+	home := t.TempDir()
+	rPath := filepath.Join(home, "rollout.jsonl")
+	content := `{"timestamp":"2027-01-01T10:00:10Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":30,"total_tokens":130},"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":30,"total_tokens":130}}}}` + "\n"
+	if err := os.WriteFile(rPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := sql.Open("sqlite", filepath.Join(home, "state_5.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+
+	_, err = sqlDB.Exec(`
+		CREATE TABLE threads (
+			id TEXT PRIMARY KEY, name TEXT, title TEXT, cwd TEXT,
+			recency_at INTEGER, updated_at INTEGER, rollout_path TEXT,
+			model TEXT, archived INTEGER DEFAULT 0
+		);
+		INSERT INTO threads VALUES ('t1', 'Kadath-1', 'long first prompt', '/tmp/k', 500, 400, ?, 'gpt-6.3-astra', 0);
+	`, rPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	prov := NewCodexProvider(home)
+	list, err := prov.Scan(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Title != "Kadath-1" {
+		t.Fatalf("expected renamed title Kadath-1, got %+v", list)
 	}
 }

@@ -62,13 +62,41 @@ func (p *CodexProvider) Scan(since time.Time) ([]SessionUsage, error) {
 	}
 	defer sqlDB.Close()
 
-	rows, err := sqlDB.Query(`
-		SELECT id, COALESCE(title, ''), COALESCE(cwd, ''), COALESCE(updated_at, 0),
+	hasName := false
+	hasRecency := false
+	if cols, err := sqlDB.Query(`PRAGMA table_info(threads)`); err == nil {
+		for cols.Next() {
+			var cid, notNull, pk int
+			var colName, colType string
+			var dflt sql.NullString
+			if err := cols.Scan(&cid, &colName, &colType, &notNull, &dflt, &pk); err == nil {
+				if colName == "name" {
+					hasName = true
+				} else if colName == "recency_at" {
+					hasRecency = true
+				}
+			}
+		}
+		_ = cols.Close()
+	}
+	titleExpr := "COALESCE(title, '')"
+	if hasName {
+		titleExpr = "COALESCE(NULLIF(TRIM(name), ''), COALESCE(title, ''))"
+	}
+	timeExpr := "COALESCE(updated_at, 0)"
+	if hasRecency {
+		timeExpr = "COALESCE(NULLIF(recency_at, 0), COALESCE(updated_at, 0))"
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, %s, COALESCE(cwd, ''), %s AS sort_ts,
 		       COALESCE(rollout_path, ''), COALESCE(model, '')
 		FROM threads
 		WHERE COALESCE(archived, 0) = 0
-		ORDER BY updated_at DESC
-		LIMIT 200`)
+		ORDER BY sort_ts DESC
+		LIMIT 200`, titleExpr, timeExpr)
+
+	rows, err := sqlDB.Query(query)
 	if err != nil {
 		return nil, err
 	}

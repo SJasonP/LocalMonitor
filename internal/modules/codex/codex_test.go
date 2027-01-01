@@ -193,3 +193,64 @@ func TestSchedulerManualAndSmartModes(t *testing.T) {
 		t.Fatalf("expected fail-closed skip, but got calls=%v", calls)
 	}
 }
+
+func TestRenamedNamesRecencyAndRecentMessages(t *testing.T) {
+	home := t.TempDir()
+	rollout := `{"timestamp":"2027-01-01T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>ignore me</environment_context>"}]}}
+{"timestamp":"2027-01-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"msg 1"}]}}
+{"timestamp":"2027-01-01T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"reply 1"}]}}
+{"timestamp":"2027-01-01T10:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"msg 2"}]}}
+{"timestamp":"2027-01-01T10:00:04Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"reply 2"}]}}
+{"timestamp":"2027-01-01T10:00:05Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"msg 3"}]}}
+{"timestamp":"2027-01-01T10:00:06Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"reply 3"}]}}
+`
+	rPath := filepath.Join(home, "rollout-1.jsonl")
+	if err := os.WriteFile(rPath, []byte(rollout), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	statePath := filepath.Join(home, "state_5.sqlite")
+	sqlDB, err := sql.Open("sqlite", statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+
+	_, err = sqlDB.Exec(`
+		CREATE TABLE threads (
+			id TEXT PRIMARY KEY,
+			name TEXT,
+			title TEXT,
+			cwd TEXT,
+			recency_at INTEGER,
+			updated_at INTEGER,
+			rollout_path TEXT,
+			archived INTEGER DEFAULT 0
+		);
+		INSERT INTO threads VALUES ('id-old', 'Older-Renamed', 'first prompt old', '/tmp/a', 100, 999, ?, 0);
+		INSERT INTO threads VALUES ('id-new', 'FG-4', 'first prompt new', '/tmp/b', 500, 200, ?, 0);
+	`, rPath, rPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sessions, err := ListRecentSessions(home, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 2 {
+		t.Fatalf("expected 2 sessions, got %d", len(sessions))
+	}
+	if sessions[0].ID != "id-new" || sessions[0].Title != "FG-4" {
+		t.Fatalf("expected FG-4 first by recency_at, got %+v", sessions[0])
+	}
+	if sessions[1].Title != "Older-Renamed" {
+		t.Fatalf("expected renamed name Older-Renamed, got %q", sessions[1].Title)
+	}
+	if len(sessions[0].RecentMessages) != 5 {
+		t.Fatalf("expected 5 recent messages (boilerplate filtered), got %d: %+v", len(sessions[0].RecentMessages), sessions[0].RecentMessages)
+	}
+	if sessions[0].RecentMessages[0].Text != "reply 1" || sessions[0].RecentMessages[4].Text != "reply 3" {
+		t.Fatalf("unexpected message window: %+v", sessions[0].RecentMessages)
+	}
+}
