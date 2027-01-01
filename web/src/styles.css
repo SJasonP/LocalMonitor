@@ -142,6 +142,7 @@ body {
   gap: 6px;
   border-radius: 9px;
   font: inherit;
+  text-decoration: none;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;

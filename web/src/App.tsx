@@ -218,43 +218,6 @@ export default function App() {
           </div>
 
           <div className="controls">
-            {activeModule === 'clash' && (
-              <>
-                <CustomSelect
-                  ariaLabel={t('topbar.scopeAria')}
-                  value={scope}
-                  onChange={(val) => {
-                    setScope(val);
-                    setConnOffset(0);
-                  }}
-                  options={[
-                    { value: 'target', label: t('topbar.scopeTarget', { chain: targetChain }) },
-                    { value: 'all', label: t('topbar.scopeAll') },
-                    ...(overview?.groups || [])
-                      .filter((g) => g !== targetChain)
-                      .map((g) => ({ value: `group:${g}`, label: t('topbar.scopeGroup', { group: g }) })),
-                  ]}
-                />
-
-                <div className="segmented" role="group" aria-label={t('topbar.rangeAria')}>
-                  {RANGE_KEYS.map((rk) => (
-                    <button
-                      key={rk}
-                      type="button"
-                      className={`seg-btn${range === rk ? ' active' : ''}`}
-                      onClick={() => setRange(rk)}
-                    >
-                      {t(`range.${rk}` as I18nKey)}
-                    </button>
-                  ))}
-                </div>
-
-                <button type="button" className="icon-btn" title={t('topbar.refresh')} aria-label={t('topbar.refresh')} onClick={refreshAll}>
-                  <RefreshCw size={15} />
-                </button>
-              </>
-            )}
-
             <CustomSelect
               size="sm"
               align="right"
@@ -266,38 +229,6 @@ export default function App() {
                 { value: 'zh-CN', label: '简体中文' },
               ]}
             />
-
-            {activeModule === 'clash' && (
-              <>
-                <CustomSelect
-                  size="sm"
-                  align="right"
-                  actionMode
-                  ariaLabel={t('topbar.exportAria')}
-                  placeholder={t('topbar.export')}
-                  value=""
-                  onChange={(kind) => {
-                    const a = document.createElement('a');
-                    a.href = api.buildExportUrl(kind, range, scope, groupRoot);
-                    a.download = '';
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                  }}
-                  options={[
-                    { value: 'domains', label: t('topbar.exportDomains') },
-                    { value: 'apps', label: t('topbar.exportApps') },
-                    { value: 'rules', label: t('topbar.exportRules') },
-                    { value: 'daily', label: t('topbar.exportDaily') },
-                  ]}
-                />
-
-                <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)}>
-                  <Settings size={15} />
-                  {t('topbar.settings')}
-                </button>
-              </>
-            )}
           </div>
         </div>
       </header>
@@ -309,6 +240,76 @@ export default function App() {
           <AIUsagePanel />
         ) : (
           <>
+            <section className="card" style={{ padding: '12px 16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <CustomSelect
+                    ariaLabel={t('topbar.scopeAria')}
+                    value={scope}
+                    onChange={(val) => {
+                      setScope(val);
+                      setConnOffset(0);
+                    }}
+                    options={[
+                      { value: 'target', label: t('topbar.scopeTarget', { chain: targetChain }) },
+                      { value: 'all', label: t('topbar.scopeAll') },
+                      ...(overview?.groups || [])
+                        .filter((g) => g !== targetChain)
+                        .map((g) => ({ value: `group:${g}`, label: t('topbar.scopeGroup', { group: g }) })),
+                    ]}
+                  />
+
+                  <div className="segmented" role="group" aria-label={t('topbar.rangeAria')}>
+                    {RANGE_KEYS.map((rk) => (
+                      <button
+                        key={rk}
+                        type="button"
+                        className={`seg-btn${range === rk ? ' active' : ''}`}
+                        onClick={() => setRange(rk)}
+                      >
+                        {t(`range.${rk}` as I18nKey)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn-secondary btn-sm" onClick={refreshAll}>
+                    <RefreshCw size={13} />
+                    {t('topbar.refresh')}
+                  </button>
+
+                  <CustomSelect
+                    size="sm"
+                    align="right"
+                    actionMode
+                    ariaLabel={t('topbar.exportAria')}
+                    placeholder={t('topbar.export')}
+                    value=""
+                    onChange={(kind) => {
+                      const a = document.createElement('a');
+                      a.href = api.buildExportUrl(kind, range, scope, groupRoot);
+                      a.download = '';
+                      document.body.appendChild(a);
+                      a.click();
+                      a.remove();
+                    }}
+                    options={[
+                      { value: 'domains', label: t('topbar.exportDomains') },
+                      { value: 'apps', label: t('topbar.exportApps') },
+                      { value: 'rules', label: t('topbar.exportRules') },
+                      { value: 'daily', label: t('topbar.exportDaily') },
+                    ]}
+                  />
+
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => setSettingsOpen(true)}>
+                    <Settings size={13} />
+                    {t('topbar.settings')}
+                  </button>
+                </div>
+              </div>
+            </section>
+
             {error && <div className="error-banner" role="alert">{error}</div>}
 
             {overview && <QuotaSection data={overview} />}
