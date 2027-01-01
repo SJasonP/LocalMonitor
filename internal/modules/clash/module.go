@@ -36,7 +36,7 @@ func NewModule(db *core.DB, cfg *core.ConfigStore) (*Module, error) {
 func (m *Module) ID() string   { return "clash" }
 func (m *Module) Name() string { return "Clash 网络流量" }
 func (m *Module) Description() string {
-	return "Clash Verge Rev / mihomo 本地离线流量采集、账期预算、内核对账与多维归因"
+	return "Clash Verge Rev / mihomo 本机流量采集、账期预算、内核对账与多维归因"
 }
 
 func (m *Module) Start(ctx context.Context) error {

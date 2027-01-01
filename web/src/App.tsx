@@ -163,7 +163,7 @@ export default function App() {
     }
   };
 
-  const targetChain = overview?.quota.target_chain || 'ISP';
+  const targetChain = overview?.quota.target_chain || 'PROXY';
   const live = overview?.live;
 
   return (
@@ -345,7 +345,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        <span>LocalMonitor · 纯本地离线监控平台 · 数据单位按 1 GB = 1024 MB (GiB) 计算 · 不向外部服务器通信</span>
+        <span>LocalMonitor · 本机自托管监控平台 · 流量单位按 1 GB = 1024 MB (GiB) 计算</span>
       </footer>
 
       <DrilldownDrawer

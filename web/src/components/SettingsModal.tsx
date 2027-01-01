@@ -17,8 +17,8 @@ export function SettingsModal({
   onSaved,
   onClose,
 }: SettingsModalProps) {
-  const [targetChain, setTargetChain] = useState('ISP');
-  const [resetDay, setResetDay] = useState(29);
+  const [targetChain, setTargetChain] = useState('PROXY');
+  const [resetDay, setResetDay] = useState(1);
   const [capGb, setCapGb] = useState(100);
   const [targetGb, setTargetGb] = useState(90);
   const [offsetGb, setOffsetGb] = useState(0);
@@ -34,8 +34,8 @@ export function SettingsModal({
     api
       .fetchSettings()
       .then((data) => {
-        setTargetChain(data.config.target_chain || 'ISP');
-        setResetDay(data.config.billing_reset_day || 29);
+        setTargetChain(data.config.target_chain || 'PROXY');
+        setResetDay(data.config.billing_reset_day || 1);
         setCapGb(data.config.monthly_cap_gb || 100);
         setTargetGb(data.config.monthly_target_gb || 90);
         setOffsetGb(data.cycle_offset?.offset_gb || 0);

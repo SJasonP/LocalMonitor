@@ -4,10 +4,10 @@
   "poll_interval_sec": 1.0,
   "flush_interval_sec": 3.0,
   "connection_retention_days": 60,
-  "target_chain": "ISP",
+  "target_chain": "PROXY",
   "monthly_cap_gb": 100.0,
   "monthly_target_gb": 90.0,
-  "billing_reset_day": 29,
+  "billing_reset_day": 1,
   "mihomo_unix_socket": "",
   "mihomo_http_url": "",
   "mihomo_secret": ""

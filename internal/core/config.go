@@ -34,10 +34,10 @@ func DefaultConfig() Config {
 	return Config{
 		Host:                    "127.0.0.1",
 		Port:                    19097,
-		TargetChain:             "ISP",
+		TargetChain:             "PROXY",
 		MonthlyCapGB:            100.0,
 		MonthlyTargetGB:         90.0,
-		BillingResetDay:         29,
+		BillingResetDay:         1,
 		PollIntervalSec:         1.0,
 		FlushIntervalSec:        3.0,
 		ConnectionRetentionDays: 60,
@@ -92,7 +92,7 @@ func (s *ConfigStore) Load() Config {
 		cfg.Port = 19097
 	}
 	if cfg.TargetChain == "" {
-		cfg.TargetChain = "ISP"
+		cfg.TargetChain = "PROXY"
 	}
 	return cfg
 }
