@@ -1,116 +1,118 @@
 # LocalMonitor
 
+English | [简体中文](README_zh.md)
+
 ![Go](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-555)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-面向个人电脑的**本机自托管综合监控平台**。
+A **local-first, self-hosted personal monitoring platform** that runs directly on your machine—no external server, database, or Docker required.
 
-## 项目定位
+## Vision
 
-`LocalMonitor` 不是只服务于单一工具的脚本，而是把所有**无需自建或租赁远端服务器、直接在本机运行的监控与辅助任务**统一收纳到一个单二进制服务与 Web 面板里：
+`LocalMonitor` is designed as a single lightweight daemon and Web UI that brings together personal monitoring and local automation modules without requiring you to rent or maintain a remote server:
 
-- **本机自托管（Local-First）**：无需额外服务器、数据库或 Docker，编译为单个 Go 二进制（通过 `//go:embed` 内嵌 React 前端），数据存储在本地 SQLite（WAL 模式），默认仅监听 `127.0.0.1:19097`。
-- **模块化扩展**：核心通过 `internal/core/module.go` 的 `Module` 接口注册模块，方便持续接入更多本机观测或公开 API 查询能力。
-- **跨平台支持**：支持 macOS、Windows 与 Linux，提供 macOS `LaunchAgent` 与 Windows 计划任务一键安装脚本。
-- **技术栈**：Go + `modernc.org/sqlite` + `publicsuffix` + `go-winio`；前端使用 React 19 + TypeScript + Vite（`pnpm`）+ ECharts + Lucide Icons，界面自动跟随系统深浅色。
+- **Local-First & Self-Contained**: Compiles into a single Go binary with the React frontend embedded via `//go:embed`, stores state in local SQLite (WAL mode), and binds to `127.0.0.1:19097` by default.
+- **Modular Architecture**: New capabilities plug in through the `Module` interface in `internal/core/module.go`, making it straightforward to add system metrics, network probes, or public API queries over time.
+- **Cross-Platform**: Runs on macOS, Windows, and Linux, with one-command background service scripts for macOS (`LaunchAgent`) and Windows (Task Scheduler).
+- **Tech Stack**: Go (`modernc.org/sqlite`, `publicsuffix`, `go-winio`) + React 19, TypeScript, Vite (`pnpm`), ECharts, and Lucide Icons. Automatically follows system light/dark mode and supports English (`en-US`) and Simplified Chinese (`zh-CN`).
 
-## 当前内置模块
+## Built-in Modules
 
-### 1. Clash 网络流量监控与归因（`internal/modules/clash`）
+### 1. Clash Traffic Monitor & Attribution (`internal/modules/clash`)
 
-针对 Clash Verge Rev（底层 `mihomo` 内核）的本机流量采集、账期预算与多维归因分析：
+Traffic collection, billing-cycle pacing, and multi-dimensional attribution for Clash Verge Rev (`mihomo` core):
 
-- **账期与预算管理**：支持自定义目标策略组（如 `PROXY` / `ISP`）、每月账期重置日、安全目标与月度总上限，自动计算日均消耗与月末预测。
-- **内核对账与采样健康审计**：同步追踪 mihomo 内核累计总量（`uploadTotal`/`downloadTotal`）与排除 `dialer-proxy` 底层中转后的明细归属总量，展示覆盖率、未归属短连接差额，并自动检测内核重启与休眠断点。
-- **多维归因、下钻与导出**：支持按应用（macOS `.app` / Windows `.exe` 归一化）、域名（支持按主域名归并）、Clash 命中规则进行排行与联动下钻，提供连接明细检索与 CSV 导出。
-- **自动端点发现**：支持 macOS/Linux Unix Socket（含 `/tmp/verge/verge-mihomo.sock` 兜底）、Windows Named Pipe（`\\.\pipe\verge-mihomo`）以及 HTTP Controller。
+- **Billing Cycle & Quota Pacing**: Configure a target proxy group (e.g., `PROXY` or `ISP`), monthly reset day, safety target, and hard cap with daily average pacing and end-of-cycle projections.
+- **Kernel Reconciliation & Health Audit**: Tracks `mihomo` global counters (`uploadTotal`/`downloadTotal`) alongside attributed connection deltas (excluding `dialer-proxy` underlay tunnels) to report coverage %, unattributed short-connection gap, core restarts, and sampling gaps.
+- **Multi-Dimensional Rankings, Drill-Down & Export**: Rank by application (normalized macOS `.app` / Windows `.exe`), domain (with root-domain grouping via Mozilla Public Suffix List), and Clash rules; includes a searchable connection explorer and CSV export.
+- **Auto-Discovery**: Supports macOS/Linux Unix Sockets (including `/tmp/verge/verge-mihomo.sock` fallback), Windows Named Pipes (`\\.\pipe\verge-mihomo`), and HTTP controllers.
 
-### 2. Codex 自动续跑与限额观测（`internal/modules/codex`）
+### 2. Codex Auto-Resume & Quota Watcher (`internal/modules/codex`)
 
-针对 ChatGPT Plus / Codex 的 5 小时滚动限额与周限额重置场景：
+Quota visibility and scheduled/automatic continuation for ChatGPT Plus / Codex 5-hour rolling and weekly limits:
 
-- **限额快照与会话发现**：只读解析 `~/.codex/state_*.sqlite` 与 rollout 日志，展示 5 小时 / 周限额进度与官方 `resets_at` 重置时间；会话列表优先显示重命名后的名称并按最近回复倒序排列，支持悬停预览最近 5 条消息。
-- **智能模式（Smart Mode）**：持续监听选定会话，触发限额后按 `resets_at + 缓冲秒数` 自动排程；发送前二次确认（若已人工恢复则自动跳过，防重复发送），可选续跑后继续监听下一轮限额。
-- **手动定时模式（Manual Mode）**：指定目标会话、触发时间（支持一键填入 5h 重置后 +1 分钟）与续跑消息，到点单次精准执行。
-- **官方通道投递**：直接调用本机 `codex queue --thread <UUID> --message <TEXT> --resume` 投递到原对话，macOS / Windows 通用。
+- **Live Quota & Session Picker**: Reads `~/.codex/state_*.sqlite` and session rollout logs in read-only mode to display 5-hour and weekly usage with exact `resets_at` timestamps. Lists sessions by renamed title and latest reply, with live hover preview of the last 5 messages.
+- **Smart Mode**: Watches a selected session, detects usage-limit stops, and schedules resumption at `resets_at + buffer`. Performs a fail-closed re-check before firing (skips if you already resumed manually) and optionally re-watches for the next limit cycle.
+- **Manual Scheduled Mode**: Pick any session, exact trigger date/time (with a one-click `5h reset +1m` preset), and message for reliable one-shot delivery.
+- **Official Delivery Channel**: Invokes `codex queue --thread <UUID> --message <TEXT> --resume` directly—no fragile GUI clicking, works on both macOS and Windows.
 
-### 3. AI 会话消耗与流量归因（`internal/modules/aiusage`）
+### 3. AI Session Usage & Network Attribution (`internal/modules/aiusage`)
 
-统一以只读方式解析本机 **Codex**、**Antigravity** 与 **Claude Code** 的会话日志，结合 Clash 分钟级流量桶汇总每条会话的消耗：
+Unified read-only analytics across **Codex**, **Antigravity**, and **Claude Code** sessions paired with Clash minute-level traffic buckets:
 
-- **Token 与参考费用**：统计每条会话的未缓存输入、缓存命中、缓存写入与输出 Token 及缓存命中率，按公开 API 参考单价折算等价费用（仅作对比参考，订阅制不产生额外扣费）。
-- **时间窗流量归因**：将推理域名流量（排除遥测域名）按活跃分钟关联回具体会话——单会话活跃分钟直接归属，多会话并发分钟按 Token 占比分摊，历史无分钟数据时段回退至小时桶估算。
-- **筛选与导出**：支持按工具与时间范围筛选、搜索、多维排序及 CSV 导出。
+- **Token Breakdown & Equivalent API Cost**: Tracks uncached input, cache read, cache write, and output tokens plus cache hit rate per conversation, with reference API cost estimates (for comparison only; subscriptions incur no extra charge).
+- **Non-Invasive Traffic Correlation**: Correlates inference-domain Clash traffic (excluding telemetry hosts) back to active sessions by minute—exact attribution when a single session is active, token-weighted split during concurrent minutes, and hourly fallback for older history.
+- **Filtering & Export**: Filter by tool and time range, search, sort by cost/tokens/network/recency, and export to CSV.
 
-## 快速开始
+## Quick Start
 
-### 环境要求
+### Prerequisites
 
 - Go `1.22+`
-- Node.js + `pnpm`（用于构建前端静态资源）
+- Node.js + `pnpm` (for building the embedded web UI)
 
-### 克隆并启动
+### Clone & Install
 
 ```bash
 git clone https://github.com/SJasonP/LocalMonitor.git
 cd LocalMonitor
 ```
 
-- **macOS（编译并安装 LaunchAgent 后台自启）**：
+- **macOS (build & install `LaunchAgent`)**:
   ```bash
   bash scripts/install_service.sh
-  # 强制重新构建前端再编译：
+  # Force rebuild of the frontend before compiling:
   bash scripts/install_service.sh --rebuild-web
-  # 卸载后台服务（保留 data/ 数据）：
+  # Uninstall service (preserves data/):
   bash scripts/uninstall_service.sh
   ```
-- **Windows PowerShell（编译并安装登录自启计划任务）**：
+- **Windows PowerShell (build & install logon scheduled task)**:
   ```powershell
   .\scripts\install_service.ps1
-  # 强制重新构建前端：
+  # Force rebuild of the frontend:
   .\scripts\install_service.ps1 -RebuildWeb
-  # 卸载后台任务（保留 data/ 数据）：
+  # Uninstall scheduled task (preserves data/):
   .\scripts\uninstall_service.ps1
   ```
 
-启动后在浏览器访问 `http://127.0.0.1:19097`，可在右上角「设置」中配置你的目标策略组、账期重置日与月度预算（个人配置保存在 `data/config.json`，不会污染仓库默认配置）。
+Open `http://127.0.0.1:19097` in your browser. Personal settings (target proxy group, reset day, monthly cap) are saved to `data/config.json` (gitignored) without touching `config.default.json`.
 
-### 本地开发与测试
+### Development & Testing
 
 ```bash
-# 运行全部 Go 单元测试
+# Run all Go unit tests
 go test -v ./...
 
-# 前端开发热更新（自动代理 /api 到 127.0.0.1:19097）
+# Frontend dev server with HMR (proxies /api to 127.0.0.1:19097)
 cd web && pnpm install && pnpm dev
 ```
 
-## 目录结构
+## Project Structure
 
 ```
 LocalMonitor/
-├── cmd/localmonitor/         # 程序入口：初始化数据库、模块注册表与 HTTP 服务
+├── cmd/localmonitor/         # Entrypoint: SQLite init, module registry, and HTTP server
 ├── internal/
-│   ├── core/                 # 平台核心：Module 接口、配置管理、账期计算、SQLite、HTTP 服务
+│   ├── core/                 # Core framework: Module interface, config, billing cycle, SQLite, HTTP
 │   └── modules/
-│       ├── aiusage/          # AI 会话消耗模块（Codex / Antigravity / Claude Token、费用与流量归因）
-│       ├── clash/            # Clash 流量监控模块（采集、对账、统计、主域名归并、API、单测）
-│       └── codex/            # Codex 限额观测与自动续跑模块（智能/手动双模式、防重校验、API、单测）
-├── web/                      # React + TypeScript + Vite + ECharts 前端（embed.go 嵌入二进制）
-├── config.default.json       # 默认配置模板
-├── scripts/                  # macOS / Windows 后台自启安装与卸载脚本
-├── bin/                      # 编译产物（已 gitignore）
-├── data/                     # 运行时 SQLite 数据库与个人配置（已 gitignore）
-└── logs/                     # 服务日志（已 gitignore）
+│       ├── aiusage/          # AI session usage (Codex / Antigravity / Claude tokens, cost, network)
+│       ├── clash/            # Clash traffic monitor (collector, audit, rankings, API, tests)
+│       └── codex/            # Codex quota watcher & auto-resume (smart/manual scheduler, API, tests)
+├── web/                      # React + TypeScript + Vite + ECharts UI (embedded via embed.go)
+├── config.default.json       # Default configuration template
+├── scripts/                  # macOS & Windows service install/uninstall scripts
+├── bin/                      # Compiled binaries (gitignored)
+├── data/                     # Runtime SQLite DB and personal config.json (gitignored)
+└── logs/                     # Service logs (gitignored)
 ```
 
-## 说明
+## Notes
 
-- **流量单位**：与常见代理面板一致，按 `1 GB = 1024 MB (GiB)` 计算。
-- **HTTPS 采集边界**：代理层仅记录应用/进程、域名、目标 IP/端口、命中规则、代理链路及字节数，不做 TLS 中间人解密。
-- **历史保留**：小时级汇总表 `traffic_buckets` 与对账表长期保留；分钟级桶 `traffic_minute_buckets` 默认保留 30 天；`connections` 中已关闭明细默认保留 60 天。
+- **Traffic Units**: Uses binary gigabytes (`1 GB = 1024 MB / GiB`) to match common proxy dashboards.
+- **HTTPS Scope**: Proxy-level telemetry records app/process, host, destination IP/port, matched rule, proxy chain, and byte counts without TLS MITM decryption.
+- **Retention**: Hourly buckets (`traffic_buckets`) and audit buckets are kept long-term; minute buckets (`traffic_minute_buckets`) are retained for 30 days; closed connection details (`connections`) are retained for 60 days by default.
 
 ## License
 
