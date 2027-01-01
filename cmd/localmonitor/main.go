@@ -71,7 +71,11 @@ func main() {
 	}
 	registry.Register(codexMod)
 
-	registry.Register(aiusage.NewModule(db))
+	aiMod, err := aiusage.NewModule(db)
+	if err != nil {
+		log.Fatalf("failed to init aiusage module: %v", err)
+	}
+	registry.Register(aiMod)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

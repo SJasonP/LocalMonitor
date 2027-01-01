@@ -1,6 +1,7 @@
 package aiusage
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -191,5 +192,108 @@ func TestCodexProviderUsesRenamedName(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].Title != "Kadath-1" {
 		t.Fatalf("expected renamed title Kadath-1, got %+v", list)
+	}
+}
+
+func TestParseModelsDevJSONAndPriceBook(t *testing.T) {
+	sample := []byte(`{
+		"openrouter": {
+			"models": {
+				"gpt-5-2026-01-01": {"cost": {"input": 9.0, "output": 90.0, "cache_read": 0.9, "cache_write": 9.0}}
+			}
+		},
+		"openai": {
+			"models": {
+				"gpt-5-2026-01-01": {"cost": {"input": 2.0, "output": 10.0, "cache_read": 0.2, "cache_write": 2.0}}
+			}
+		},
+		"anthropic": {
+			"models": {
+				"claude-sonnet-5": {"cost": {"input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write": 3.75}}
+			}
+		}
+	}`)
+
+	prices, err := ParseModelsDevJSON(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Canonical provider "openai" must override "openrouter".
+	if got := prices["gpt-5"].Rate.InputPer1M; got != 2.0 {
+		t.Fatalf("expected canonical openai input price 2.0, got %v", got)
+	}
+	pb := NewPriceBook(nil)
+	pb.SetRates(prices)
+
+	// Date-suffixed and prefixed IDs normalize cleanly.
+	r := pb.Lookup("openai/gpt-5-2026-05-12")
+	if r.InputPer1M != 2.0 || r.OutputPer1M != 10.0 {
+		t.Fatalf("unexpected normalized rate: %+v", r)
+	}
+	saved := pb.EstimateCacheSaved("gpt-5", 1_000_000)
+	if saved < 1.79 || saved > 1.81 {
+		t.Fatalf("expected cache saved ~1.80, got %v", saved)
+	}
+}
+
+func TestIncrementalScannerHeatmapAndDetail(t *testing.T) {
+	db, err := core.OpenDB(filepath.Join(t.TempDir(), "ai.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	store, err := NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb := NewPriceBook(store)
+
+	agDir := t.TempDir()
+	logDir := filepath.Join(agDir, "brain", "conv-1", ".system_generated", "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().In(time.Local).Format("2006-01-02")
+	trPath := filepath.Join(logDir, "transcript.jsonl")
+	line1 := `{"type":"USER_INPUT","created_at":"` + today + `T01:00:00Z","content":"First prompt"}` + "\n" +
+		`{"type":"PLANNER_RESPONSE","created_at":"` + today + `T01:00:05Z","model":"gemini-2.5-pro","input_tokens":1000,"cache_read_tokens":4000,"output_tokens":500}` + "\n"
+	if err := os.WriteFile(trPath, []byte(line1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := NewScanner(store, []FileProvider{NewAntigravityProvider(agDir)}, pb)
+	res1, err := sc.SyncLogs(context.Background())
+	if err != nil || res1.UpdatedFiles != 1 || res1.SkippedFiles != 0 {
+		t.Fatalf("unexpected first sync: %+v err=%v", res1, err)
+	}
+	// Second sync without file modification must skip parsing.
+	res2, err := sc.SyncLogs(context.Background())
+	if err != nil || res2.UpdatedFiles != 0 || res2.SkippedFiles != 1 {
+		t.Fatalf("unexpected second sync: %+v err=%v", res2, err)
+	}
+
+	// Verify heatmap returns 90 days and today's tokens are counted.
+	hm := QueryHeatmap(store, pb, "all", 90)
+	if len(hm) != 90 {
+		t.Fatalf("expected 90 heatmap days, got %d", len(hm))
+	}
+	var sumTok int64
+	for _, d := range hm {
+		sumTok += d.TotalTokens
+	}
+	if sumTok != 5500 {
+		t.Fatalf("expected heatmap token sum 5500, got %d", sumTok)
+	}
+
+	// Verify drill-down detail.
+	detail, err := QuerySessionDetail(store, db, pb, "antigravity", "conv-1", "30d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Session.TotalTokens != 5500 || detail.Session.CacheSavedUSD <= 0 {
+		t.Fatalf("unexpected session detail: %+v", detail.Session)
+	}
+	if len(detail.ByModel) != 1 || detail.ByModel[0].Model != "gemini-2.5-pro" || len(detail.Timeline) == 0 {
+		t.Fatalf("unexpected detail breakdown: by_model=%+v timeline=%+v", detail.ByModel, detail.Timeline)
 	}
 }

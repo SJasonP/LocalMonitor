@@ -84,6 +84,7 @@ type SessionUsage struct {
 	TotalTokens      int64                      `json:"total_tokens"`
 	CacheHitPct      float64                    `json:"cache_hit_pct"`
 	EstimatedCostUSD float64                    `json:"estimated_cost_usd"`
+	CacheSavedUSD    float64                    `json:"cache_saved_usd"`
 	NetUploadBytes   int64                      `json:"net_upload_bytes"`
 	NetDownloadBytes int64                      `json:"net_download_bytes"`
 	NetTotalBytes    int64                      `json:"net_total_bytes"`
@@ -101,12 +102,120 @@ type Provider interface {
 	Scan(since time.Time) ([]SessionUsage, error)
 }
 
+// DiscoveredFile describes a local session log file to be incrementally indexed into SQLite.
+type DiscoveredFile struct {
+	Provider     string
+	ProviderName string
+	SessionID    string
+	Title        string
+	Cwd          string
+	DefaultModel string
+	Path         string
+	UpdatedAt    time.Time
+}
+
+// FileProvider supports incremental background indexing into SQLite.
+type FileProvider interface {
+	Provider
+	DiscoverFiles() ([]DiscoveredFile, error)
+	ParseDiscovered(f DiscoveredFile) (*parsedFile, error)
+}
+
+type minuteModelKey struct {
+	minute string
+	model  string
+}
+
 type parsedFile struct {
-	Title     string
-	Cwd       string
-	StartedAt time.Time
-	UpdatedAt time.Time
-	Minutes   map[string]*MinuteActivity
+	Title           string
+	Cwd             string
+	StartedAt       time.Time
+	UpdatedAt       time.Time
+	Minutes         map[string]*MinuteActivity
+	MinuteModelRows []StoredMinuteRow
+}
+
+func buildStoredMinuteRows(providerID, sessionID string, minutes map[string]*MinuteActivity) []StoredMinuteRow {
+	rows := make([]StoredMinuteRow, 0)
+	for minKey, ma := range minutes {
+		if len(ma.ModelTokens) == 0 {
+			continue
+		}
+		// Prefer exact per-(minute, model) rows when populated; fall back gracefully.
+		for model, tok := range ma.ModelTokens {
+			if tok <= 0 && ma.Turns <= 0 {
+				continue
+			}
+			rows = append(rows, StoredMinuteRow{
+				Provider:         providerID,
+				SessionID:        sessionID,
+				BucketMinute:     minKey,
+				BucketDate:       ma.Date,
+				Model:            model,
+				Turns:            ma.Turns,
+				InputTokens:      ma.InputTokens,
+				CachedTokens:     ma.CachedTokens,
+				CacheWriteTokens: ma.CacheWriteTokens,
+				OutputTokens:     ma.OutputTokens,
+				ReasoningTokens:  ma.ReasoningTokens,
+			})
+			break // single model per minute fallback if ModelRows not used
+		}
+	}
+	return rows
+}
+
+func accumulateMinuteModel(
+	minutes map[string]*MinuteActivity,
+	byMM map[minuteModelKey]*StoredMinuteRow,
+	providerID, sessionID string,
+	ts time.Time,
+	model string,
+	uncachedIn, cachedIn, cacheWrite, outTok, reasoning int64,
+) {
+	if model == "" {
+		model = "unknown"
+	}
+	minKey := ts.Format("2006-01-02 15:04")
+	dateKey := ts.Format("2006-01-02")
+
+	ma, ok := minutes[minKey]
+	if !ok {
+		ma = newMinuteActivity(minKey, dateKey)
+		minutes[minKey] = ma
+	}
+	cost := EstimateCostUSD(model, uncachedIn, cachedIn, cacheWrite, outTok)
+	ma.add(model, uncachedIn, cachedIn, cacheWrite, outTok, reasoning, cost)
+
+	mmk := minuteModelKey{minute: minKey, model: model}
+	row, ok := byMM[mmk]
+	if !ok {
+		row = &StoredMinuteRow{
+			Provider:     providerID,
+			SessionID:    sessionID,
+			BucketMinute: minKey,
+			BucketDate:   dateKey,
+			Model:        model,
+		}
+		byMM[mmk] = row
+	}
+	row.Turns++
+	row.InputTokens += uncachedIn
+	row.CachedTokens += cachedIn
+	row.CacheWriteTokens += cacheWrite
+	row.OutputTokens += outTok
+	row.ReasoningTokens += reasoning
+}
+
+func finalizeMinuteModelRows(byMM map[minuteModelKey]*StoredMinuteRow) []StoredMinuteRow {
+	if len(byMM) == 0 {
+		return nil
+	}
+	out := make([]StoredMinuteRow, 0, len(byMM))
+	for _, r := range byMM {
+		out = append(out, *r)
+	}
+	return out
 }
 
 type cacheEntry struct {

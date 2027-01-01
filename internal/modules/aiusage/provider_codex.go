@@ -50,10 +50,10 @@ func (p *CodexProvider) latestStateDB() string {
 	return matches[0]
 }
 
-func (p *CodexProvider) Scan(since time.Time) ([]SessionUsage, error) {
+func (p *CodexProvider) DiscoverFiles() ([]DiscoveredFile, error) {
 	dbPath := p.latestStateDB()
 	if dbPath == "" {
-		return []SessionUsage{}, nil
+		return []DiscoveredFile{}, nil
 	}
 	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(2000)", dbPath)
 	sqlDB, err := sql.Open("sqlite", dsn)
@@ -94,7 +94,7 @@ func (p *CodexProvider) Scan(since time.Time) ([]SessionUsage, error) {
 		FROM threads
 		WHERE COALESCE(archived, 0) = 0
 		ORDER BY sort_ts DESC
-		LIMIT 200`, titleExpr, timeExpr)
+		LIMIT 300`, titleExpr, timeExpr)
 
 	rows, err := sqlDB.Query(query)
 	if err != nil {
@@ -102,7 +102,7 @@ func (p *CodexProvider) Scan(since time.Time) ([]SessionUsage, error) {
 	}
 	defer rows.Close()
 
-	var out []SessionUsage
+	var out []DiscoveredFile
 	for rows.Next() {
 		var id, title, cwd, rolloutPath, fallbackModel string
 		var updatedAt int64
@@ -112,20 +112,49 @@ func (p *CodexProvider) Scan(since time.Time) ([]SessionUsage, error) {
 		if rolloutPath == "" {
 			continue
 		}
-		pf, err := p.cache.getOrParse(rolloutPath, func(path string) (*parsedFile, error) {
-			return parseCodexRollout(path, fallbackModel)
+		var upd time.Time
+		if updatedAt > 0 {
+			upd = time.Unix(updatedAt, 0).In(time.Local)
+		}
+		out = append(out, DiscoveredFile{
+			Provider:     p.ID(),
+			ProviderName: p.Name(),
+			SessionID:    id,
+			Title:        strings.TrimSpace(title),
+			Cwd:          cwd,
+			DefaultModel: fallbackModel,
+			Path:         rolloutPath,
+			UpdatedAt:    upd,
+		})
+	}
+	return out, rows.Err()
+}
+
+func (p *CodexProvider) ParseDiscovered(f DiscoveredFile) (*parsedFile, error) {
+	return parseCodexRolloutForSession(f.Path, f.SessionID, f.DefaultModel)
+}
+
+func (p *CodexProvider) Scan(since time.Time) ([]SessionUsage, error) {
+	files, err := p.DiscoverFiles()
+	if err != nil {
+		return nil, err
+	}
+	var out []SessionUsage
+	for _, f := range files {
+		pf, err := p.cache.getOrParse(f.Path, func(path string) (*parsedFile, error) {
+			return parseCodexRolloutForSession(path, f.SessionID, f.DefaultModel)
 		})
 		if err != nil {
 			continue
 		}
-		if pf.UpdatedAt.IsZero() && updatedAt > 0 {
-			pf.UpdatedAt = time.Unix(updatedAt, 0).In(time.Local)
+		if pf.UpdatedAt.IsZero() && !f.UpdatedAt.IsZero() {
+			pf.UpdatedAt = f.UpdatedAt
 		}
-		if s, ok := buildSessionFromMinutes(p.ID(), p.Name(), id, strings.TrimSpace(title), cwd, fallbackModel, pf, since); ok {
+		if s, ok := buildSessionFromMinutes(p.ID(), p.Name(), f.SessionID, f.Title, f.Cwd, f.DefaultModel, pf, since); ok {
 			out = append(out, s)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 type codexTokenCounts struct {
@@ -152,6 +181,10 @@ type codexRolloutLine struct {
 }
 
 func parseCodexRollout(path, defaultModel string) (*parsedFile, error) {
+	return parseCodexRolloutForSession(path, "", defaultModel)
+}
+
+func parseCodexRolloutForSession(path, sessionID, defaultModel string) (*parsedFile, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -159,6 +192,7 @@ func parseCodexRollout(path, defaultModel string) (*parsedFile, error) {
 	defer f.Close()
 
 	pf := &parsedFile{Minutes: make(map[string]*MinuteActivity)}
+	byMM := make(map[minuteModelKey]*StoredMinuteRow)
 	currentModel := strings.TrimSpace(defaultModel)
 	if currentModel == "" {
 		currentModel = "codex"
@@ -244,16 +278,9 @@ func parseCodexRollout(path, defaultModel string) (*parsedFile, error) {
 			continue
 		}
 
-		minKey := ts.Format("2006-01-02 15:04")
-		dateKey := ts.Format("2006-01-02")
-		ma, ok := pf.Minutes[minKey]
-		if !ok {
-			ma = newMinuteActivity(minKey, dateKey)
-			pf.Minutes[minKey] = ma
-		}
-		cost := EstimateCostUSD(currentModel, uncachedIn, cachedIn, cacheWrite, outTok)
-		ma.add(currentModel, uncachedIn, cachedIn, cacheWrite, outTok, reasoning, cost)
+		accumulateMinuteModel(pf.Minutes, byMM, "codex", sessionID, ts, currentModel, uncachedIn, cachedIn, cacheWrite, outTok, reasoning)
 	}
+	pf.MinuteModelRows = finalizeMinuteModelRows(byMM)
 	return pf, nil
 }
 

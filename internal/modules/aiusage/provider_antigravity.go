@@ -86,21 +86,20 @@ func extractFirstWorkspace(raw string) string {
 	return strings.TrimSpace(s)
 }
 
-func (p *AntigravityProvider) Scan(since time.Time) ([]SessionUsage, error) {
+func (p *AntigravityProvider) DiscoverFiles() ([]DiscoveredFile, error) {
 	if p.baseDir == "" {
-		return []SessionUsage{}, nil
+		return []DiscoveredFile{}, nil
 	}
 	brainDir := filepath.Join(p.baseDir, "brain")
 	entries, err := os.ReadDir(brainDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []SessionUsage{}, nil
+			return []DiscoveredFile{}, nil
 		}
 		return nil, err
 	}
-
 	summaries := p.loadSummaryMap()
-	var out []SessionUsage
+	var out []DiscoveredFile
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -110,19 +109,45 @@ func (p *AntigravityProvider) Scan(since time.Time) ([]SessionUsage, error) {
 		if _, err := os.Stat(trPath); err != nil {
 			continue
 		}
-		pf, err := p.cache.getOrParse(trPath, parseAntigravityTranscript)
+		meta := summaries[convID]
+		out = append(out, DiscoveredFile{
+			Provider:     p.ID(),
+			ProviderName: p.Name(),
+			SessionID:    convID,
+			Title:        meta.Title,
+			Cwd:          meta.WorkspaceURI,
+			DefaultModel: "gemini",
+			Path:         trPath,
+		})
+	}
+	return out, nil
+}
+
+func (p *AntigravityProvider) ParseDiscovered(f DiscoveredFile) (*parsedFile, error) {
+	return parseAntigravityTranscriptForSession(f.Path, f.SessionID)
+}
+
+func (p *AntigravityProvider) Scan(since time.Time) ([]SessionUsage, error) {
+	files, err := p.DiscoverFiles()
+	if err != nil {
+		return nil, err
+	}
+	var out []SessionUsage
+	for _, f := range files {
+		pf, err := p.cache.getOrParse(f.Path, func(path string) (*parsedFile, error) {
+			return parseAntigravityTranscriptForSession(path, f.SessionID)
+		})
 		if err != nil {
 			continue
 		}
-		meta := summaries[convID]
-		title := meta.Title
+		title := f.Title
 		if title == "" {
 			title = pf.Title
 		}
 		if title == "" {
-			title = convID
+			title = f.SessionID
 		}
-		if s, ok := buildSessionFromMinutes(p.ID(), p.Name(), convID, title, meta.WorkspaceURI, "gemini", pf, since); ok {
+		if s, ok := buildSessionFromMinutes(p.ID(), p.Name(), f.SessionID, title, f.Cwd, "gemini", pf, since); ok {
 			out = append(out, s)
 		}
 	}
@@ -140,6 +165,10 @@ type agTranscriptLine struct {
 }
 
 func parseAntigravityTranscript(path string) (*parsedFile, error) {
+	return parseAntigravityTranscriptForSession(path, "")
+}
+
+func parseAntigravityTranscriptForSession(path, sessionID string) (*parsedFile, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -147,6 +176,7 @@ func parseAntigravityTranscript(path string) (*parsedFile, error) {
 	defer f.Close()
 
 	pf := &parsedFile{Minutes: make(map[string]*MinuteActivity)}
+	byMM := make(map[minuteModelKey]*StoredMinuteRow)
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 128*1024), 16*1024*1024)
 	for scanner.Scan() {
@@ -184,15 +214,8 @@ func parseAntigravityTranscript(path string) (*parsedFile, error) {
 			model = "gemini"
 		}
 
-		minKey := ts.Format("2006-01-02 15:04")
-		dateKey := ts.Format("2006-01-02")
-		ma, ok := pf.Minutes[minKey]
-		if !ok {
-			ma = newMinuteActivity(minKey, dateKey)
-			pf.Minutes[minKey] = ma
-		}
-		cost := EstimateCostUSD(model, uncachedIn, cachedIn, 0, outTok)
-		ma.add(model, uncachedIn, cachedIn, 0, outTok, 0, cost)
+		accumulateMinuteModel(pf.Minutes, byMM, "antigravity", sessionID, ts, model, uncachedIn, cachedIn, 0, outTok, 0)
 	}
+	pf.MinuteModelRows = finalizeMinuteModelRows(byMM)
 	return pf, nil
 }

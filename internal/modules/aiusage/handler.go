@@ -16,6 +16,9 @@ import (
 func (m *Module) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ai/overview", m.handleOverview)
 	mux.HandleFunc("GET /api/ai/sessions", m.handleSessions)
+	mux.HandleFunc("GET /api/ai/sessions/{provider}/{id}", m.handleSessionDetail)
+	mux.HandleFunc("POST /api/ai/sync", m.handleSyncLogs)
+	mux.HandleFunc("POST /api/ai/pricing/sync", m.handleSyncPricing)
 	mux.HandleFunc("GET /api/ai/export.csv", m.handleExportCSV)
 }
 
@@ -40,42 +43,18 @@ func resolveRangeBounds(rangeKey string, now time.Time) (key string, since time.
 	}
 }
 
-func (m *Module) collectSessions(rangeKey, providerFilter string) (string, string, string, []SessionUsage) {
-	key, since, startDate, endDate := resolveRangeBounds(rangeKey, time.Now())
-	prov := strings.ToLower(strings.TrimSpace(providerFilter))
-	if prov == "" {
-		prov = "all"
-	}
-
-	var all []SessionUsage
-	for _, p := range m.providers {
-		if prov != "all" && p.ID() != prov {
-			continue
-		}
-		list, err := p.Scan(since)
-		if err != nil {
-			continue
-		}
-		all = append(all, list...)
-	}
-
-	CorrelateNetwork(m.db, all, startDate, endDate)
-	if all == nil {
-		all = []SessionUsage{}
-	}
-	return key, startDate, endDate, all
-}
-
 type providerSummary struct {
 	Provider         string  `json:"provider"`
 	ProviderName     string  `json:"provider_name"`
 	SessionCount     int     `json:"session_count"`
+	Turns            int     `json:"turns"`
 	TotalTokens      int64   `json:"total_tokens"`
 	InputTokens      int64   `json:"input_tokens"`
 	CachedTokens     int64   `json:"cached_tokens"`
 	CacheWriteTokens int64   `json:"cache_write_tokens"`
 	OutputTokens     int64   `json:"output_tokens"`
 	EstimatedCostUSD float64 `json:"estimated_cost_usd"`
+	CacheSavedUSD    float64 `json:"cache_saved_usd"`
 	NetUploadBytes   int64   `json:"net_upload_bytes"`
 	NetDownloadBytes int64   `json:"net_download_bytes"`
 	NetTotalBytes    int64   `json:"net_total_bytes"`
@@ -90,19 +69,22 @@ type modelSummary struct {
 
 type dailyUsage struct {
 	Date        string  `json:"date"`
+	Turns       int     `json:"turns"`
 	TotalTokens int64   `json:"total_tokens"`
 	CostUSD     float64 `json:"cost_usd"`
 	NetBytes    int64   `json:"net_bytes"`
 }
 
 func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
-	rangeKey, startDate, endDate, sessions := m.collectSessions(
-		r.URL.Query().Get("range"),
-		r.URL.Query().Get("provider"),
+	provFilter := r.URL.Query().Get("provider")
+	rangeKey, startDate, endDate, sessions := QuerySessions(
+		m.store, m.db, m.priceBook,
+		r.URL.Query().Get("range"), provFilter,
 	)
 
+	var totalTurns int
 	var totalIn, totalCached, totalWrite, totalOut, totalReas, totalTok int64
-	var totalCost float64
+	var totalCost, totalSaved float64
 	var netUp, netDown int64
 
 	byProvMap := make(map[string]*providerSummary)
@@ -119,6 +101,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 
 	for i := range sessions {
 		s := &sessions[i]
+		totalTurns += s.Turns
 		totalIn += s.InputTokens
 		totalCached += s.CachedTokens
 		totalWrite += s.CacheWriteTokens
@@ -126,6 +109,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 		totalReas += s.ReasoningTokens
 		totalTok += s.TotalTokens
 		totalCost += s.EstimatedCostUSD
+		totalSaved += s.CacheSavedUSD
 		netUp += s.NetUploadBytes
 		netDown += s.NetDownloadBytes
 
@@ -135,12 +119,14 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 			byProvMap[s.Provider] = ps
 		}
 		ps.SessionCount++
+		ps.Turns += s.Turns
 		ps.TotalTokens += s.TotalTokens
 		ps.InputTokens += s.InputTokens
 		ps.CachedTokens += s.CachedTokens
 		ps.CacheWriteTokens += s.CacheWriteTokens
 		ps.OutputTokens += s.OutputTokens
 		ps.EstimatedCostUSD += s.EstimatedCostUSD
+		ps.CacheSavedUSD += s.CacheSavedUSD
 		ps.NetUploadBytes += s.NetUploadBytes
 		ps.NetDownloadBytes += s.NetDownloadBytes
 		ps.NetTotalBytes += s.NetTotalBytes
@@ -156,7 +142,6 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 			ms.EstimatedCostUSD += s.ModelCosts[mod]
 		}
 
-		// Allocate session net bytes across its active dates proportionally to token count.
 		dateTok := make(map[string]int64)
 		for _, ma := range s.Minutes {
 			d, ok := byDateMap[ma.Date]
@@ -164,6 +149,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 				d = &dailyUsage{Date: ma.Date}
 				byDateMap[ma.Date] = d
 			}
+			d.Turns += ma.Turns
 			d.TotalTokens += ma.TotalTokens
 			d.CostUSD += ma.CostUSD
 			dateTok[ma.Date] += ma.TotalTokens
@@ -179,6 +165,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 	byProvider := make([]providerSummary, 0, len(byProvMap))
 	for _, ps := range byProvMap {
 		ps.EstimatedCostUSD = round4(ps.EstimatedCostUSD)
+		ps.CacheSavedUSD = round4(ps.CacheSavedUSD)
 		byProvider = append(byProvider, *ps)
 	}
 	sort.Slice(byProvider, func(i, j int) bool {
@@ -204,6 +191,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	daily := buildDailySeries(byDateMap, startDate, endDate)
+	heatmap := QueryHeatmap(m.store, m.priceBook, provFilter, 90)
 
 	promptTotal := totalIn + totalCached + totalWrite
 	var cacheHitPct float64
@@ -216,6 +204,7 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"start_date":         startDate,
 		"end_date":           endDate,
 		"session_count":      len(sessions),
+		"turns":              totalTurns,
 		"input_tokens":       totalIn,
 		"cached_tokens":      totalCached,
 		"cache_write_tokens": totalWrite,
@@ -224,12 +213,15 @@ func (m *Module) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"total_tokens":       totalTok,
 		"cache_hit_pct":      cacheHitPct,
 		"estimated_cost_usd": round4(totalCost),
+		"cache_saved_usd":    round4(totalSaved),
 		"net_upload_bytes":   netUp,
 		"net_download_bytes": netDown,
 		"net_total_bytes":    netUp + netDown,
 		"by_provider":        byProvider,
 		"by_model":           byModel,
 		"daily":              daily,
+		"heatmap":            heatmap,
+		"pricing_meta":       m.store.GetPricingMeta(),
 		"pricing_note":       "费用按公开 API 单价折算（仅供参考，订阅制不产生额外扣费）；单活分钟直接归属流量，并发分钟按 Token 占比估算。",
 	})
 }
@@ -245,6 +237,7 @@ func buildDailySeries(byDateMap map[string]*dailyUsage, startDate, endDate strin
 				if d, ok := byDateMap[k]; ok {
 					out = append(out, dailyUsage{
 						Date:        k,
+						Turns:       d.Turns,
 						TotalTokens: d.TotalTokens,
 						CostUSD:     round4(d.CostUSD),
 						NetBytes:    d.NetBytes,
@@ -260,6 +253,7 @@ func buildDailySeries(byDateMap map[string]*dailyUsage, startDate, endDate strin
 	for _, d := range byDateMap {
 		out = append(out, dailyUsage{
 			Date:        d.Date,
+			Turns:       d.Turns,
 			TotalTokens: d.TotalTokens,
 			CostUSD:     round4(d.CostUSD),
 			NetBytes:    d.NetBytes,
@@ -271,7 +265,7 @@ func buildDailySeries(byDateMap map[string]*dailyUsage, startDate, endDate strin
 
 func (m *Module) handleSessions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	_, _, _, sessions := m.collectSessions(q.Get("range"), q.Get("provider"))
+	_, _, _, sessions := QuerySessions(m.store, m.db, m.priceBook, q.Get("range"), q.Get("provider"))
 
 	search := strings.ToLower(strings.TrimSpace(q.Get("search")))
 	if search != "" {
@@ -321,9 +315,39 @@ func (m *Module) handleSessions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (m *Module) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
+	provider := r.PathValue("provider")
+	sessionID := r.PathValue("id")
+	rangeKey := r.URL.Query().Get("range")
+	detail, err := QuerySessionDetail(m.store, m.db, m.priceBook, provider, sessionID, rangeKey)
+	if err != nil {
+		core.WriteError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	core.WriteJSON(w, http.StatusOK, detail)
+}
+
+func (m *Module) handleSyncLogs(w http.ResponseWriter, r *http.Request) {
+	res, err := m.scanner.SyncLogs(r.Context())
+	if err != nil {
+		core.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	core.WriteJSON(w, http.StatusOK, res)
+}
+
+func (m *Module) handleSyncPricing(w http.ResponseWriter, r *http.Request) {
+	meta, err := m.priceBook.SyncFromURL(r.Context(), m.store, ModelsDevURL)
+	if err != nil {
+		core.WriteError(w, http.StatusBadGateway, fmt.Sprintf("同步公开价格失败: %v", err))
+		return
+	}
+	core.WriteJSON(w, http.StatusOK, meta)
+}
+
 func (m *Module) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	rangeKey, _, _, sessions := m.collectSessions(q.Get("range"), q.Get("provider"))
+	rangeKey, _, _, sessions := QuerySessions(m.store, m.db, m.priceBook, q.Get("range"), q.Get("provider"))
 	sort.Slice(sessions, func(i, j int) bool {
 		return sessions[i].EstimatedCostUSD > sessions[j].EstimatedCostUSD
 	})
@@ -334,7 +358,7 @@ func (m *Module) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	_ = cw.Write([]string{
 		"provider", "session_id", "title", "cwd", "primary_model",
 		"turns", "input_tokens", "cached_tokens", "cache_write_tokens", "output_tokens",
-		"total_tokens", "cache_hit_pct", "estimated_cost_usd",
+		"total_tokens", "cache_hit_pct", "estimated_cost_usd", "cache_saved_usd",
 		"net_upload_bytes", "net_download_bytes", "net_total_bytes", "net_attribution",
 		"updated_at",
 	})
@@ -353,6 +377,7 @@ func (m *Module) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 			strconv.FormatInt(s.TotalTokens, 10),
 			strconv.FormatFloat(s.CacheHitPct, 'f', 2, 64),
 			strconv.FormatFloat(s.EstimatedCostUSD, 'f', 4, 64),
+			strconv.FormatFloat(s.CacheSavedUSD, 'f', 4, 64),
 			strconv.FormatInt(s.NetUploadBytes, 10),
 			strconv.FormatInt(s.NetDownloadBytes, 10),
 			strconv.FormatInt(s.NetTotalBytes, 10),

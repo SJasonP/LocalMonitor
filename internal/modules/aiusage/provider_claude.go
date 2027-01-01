@@ -28,20 +28,20 @@ func NewClaudeProvider(baseDir string) *ClaudeProvider {
 func (p *ClaudeProvider) ID() string   { return "claude" }
 func (p *ClaudeProvider) Name() string { return "Claude Code" }
 
-func (p *ClaudeProvider) Scan(since time.Time) ([]SessionUsage, error) {
+func (p *ClaudeProvider) DiscoverFiles() ([]DiscoveredFile, error) {
 	if p.baseDir == "" {
-		return []SessionUsage{}, nil
+		return []DiscoveredFile{}, nil
 	}
 	projectsDir := filepath.Join(p.baseDir, "projects")
 	projEntries, err := os.ReadDir(projectsDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []SessionUsage{}, nil
+			return []DiscoveredFile{}, nil
 		}
 		return nil, err
 	}
 
-	var out []SessionUsage
+	var out []DiscoveredFile
 	for _, pe := range projEntries {
 		if !pe.IsDir() {
 			continue
@@ -56,18 +56,41 @@ func (p *ClaudeProvider) Scan(since time.Time) ([]SessionUsage, error) {
 				continue
 			}
 			sessionID := strings.TrimSuffix(fe.Name(), ".jsonl")
-			fullPath := filepath.Join(pDir, fe.Name())
-			pf, err := p.cache.getOrParse(fullPath, parseClaudeJSONL)
-			if err != nil {
-				continue
-			}
-			title := pf.Title
-			if title == "" {
-				title = sessionID
-			}
-			if s, ok := buildSessionFromMinutes(p.ID(), p.Name(), sessionID, title, pf.Cwd, "claude", pf, since); ok {
-				out = append(out, s)
-			}
+			out = append(out, DiscoveredFile{
+				Provider:     p.ID(),
+				ProviderName: p.Name(),
+				SessionID:    sessionID,
+				DefaultModel: "claude",
+				Path:         filepath.Join(pDir, fe.Name()),
+			})
+		}
+	}
+	return out, nil
+}
+
+func (p *ClaudeProvider) ParseDiscovered(f DiscoveredFile) (*parsedFile, error) {
+	return parseClaudeJSONLForSession(f.Path, f.SessionID)
+}
+
+func (p *ClaudeProvider) Scan(since time.Time) ([]SessionUsage, error) {
+	files, err := p.DiscoverFiles()
+	if err != nil {
+		return nil, err
+	}
+	var out []SessionUsage
+	for _, f := range files {
+		pf, err := p.cache.getOrParse(f.Path, func(path string) (*parsedFile, error) {
+			return parseClaudeJSONLForSession(path, f.SessionID)
+		})
+		if err != nil {
+			continue
+		}
+		title := pf.Title
+		if title == "" {
+			title = f.SessionID
+		}
+		if s, ok := buildSessionFromMinutes(p.ID(), p.Name(), f.SessionID, title, pf.Cwd, "claude", pf, since); ok {
+			out = append(out, s)
 		}
 	}
 	return out, nil
@@ -122,6 +145,10 @@ func extractClaudeText(raw json.RawMessage) string {
 }
 
 func parseClaudeJSONL(path string) (*parsedFile, error) {
+	return parseClaudeJSONLForSession(path, "")
+}
+
+func parseClaudeJSONLForSession(path, sessionID string) (*parsedFile, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -129,6 +156,7 @@ func parseClaudeJSONL(path string) (*parsedFile, error) {
 	defer f.Close()
 
 	pf := &parsedFile{Minutes: make(map[string]*MinuteActivity)}
+	byMM := make(map[minuteModelKey]*StoredMinuteRow)
 	// Deduplicate streaming updates by message.id, keeping highest output_tokens / latest record.
 	byMsgID := make(map[string]claudeStep)
 	var anonSteps []claudeStep
@@ -188,19 +216,14 @@ func parseClaudeJSONL(path string) (*parsedFile, error) {
 	}
 
 	apply := func(st claudeStep) {
-		minKey := st.ts.Format("2006-01-02 15:04")
-		dateKey := st.ts.Format("2006-01-02")
-		ma, ok := pf.Minutes[minKey]
-		if !ok {
-			ma = newMinuteActivity(minKey, dateKey)
-			pf.Minutes[minKey] = ma
-		}
-		uncached := maxZero(st.usage.InputTokens)
-		cached := maxZero(st.usage.CacheReadInputTokens)
-		cacheWrite := maxZero(st.usage.CacheCreationInputTokens)
-		outTok := maxZero(st.usage.OutputTokens)
-		cost := EstimateCostUSD(st.model, uncached, cached, cacheWrite, outTok)
-		ma.add(st.model, uncached, cached, cacheWrite, outTok, 0, cost)
+		accumulateMinuteModel(
+			pf.Minutes, byMM, "claude", sessionID, st.ts, st.model,
+			maxZero(st.usage.InputTokens),
+			maxZero(st.usage.CacheReadInputTokens),
+			maxZero(st.usage.CacheCreationInputTokens),
+			maxZero(st.usage.OutputTokens),
+			0,
+		)
 	}
 	for _, st := range byMsgID {
 		apply(st)
@@ -208,5 +231,6 @@ func parseClaudeJSONL(path string) (*parsedFile, error) {
 	for _, st := range anonSteps {
 		apply(st)
 	}
+	pf.MinuteModelRows = finalizeMinuteModelRows(byMM)
 	return pf, nil
 }
