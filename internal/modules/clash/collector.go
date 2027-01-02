@@ -32,8 +32,18 @@ func NormalizeAppName(process, processPath string) string {
 	path := strings.TrimSpace(processPath)
 	proc := strings.TrimSpace(process)
 	if path != "" {
+		norm := strings.ReplaceAll(path, `\`, "/")
+		low := strings.ToLower(norm)
+		if strings.Contains(low, "/.t3/") {
+			return "T3 Code"
+		}
 		if m := appBundleRe.FindStringSubmatch(path); len(m) == 2 {
-			return m[1]
+			name := m[1]
+			lowerName := strings.ToLower(name)
+			if lowerName == "t3 code" || strings.HasPrefix(lowerName, "t3 code ") {
+				return "T3 Code"
+			}
+			return name
 		}
 	}
 	if proc != "" {

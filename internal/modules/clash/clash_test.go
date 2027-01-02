@@ -50,6 +50,20 @@ func TestNormalizationAndRootDomain(t *testing.T) {
 	if got := NormalizeAppName("", ""); got != "System / Unknown" {
 		t.Fatalf("expected System / Unknown, got %s", got)
 	}
+	t3Cases := []struct {
+		proc, path string
+	}{
+		{"T3 Code (Beta) Helper", "/Applications/T3 Code (Beta).app/Contents/Frameworks/T3 Code (Beta) Helper.app/Contents/MacOS/T3 Code (Beta) Helper"},
+		{"T3 Code", "/Applications/T3 Code.app/Contents/MacOS/T3 Code"},
+		{"cloudflared", "/Users/me/.t3/tools/cloudflared/2026.12.2/darwin-arm64/cloudflared"},
+		{"t3", "/Users/me/.t3/bin/t3"},
+		{"t3.exe", `C:\Users\me\.t3\bin\t3.exe`},
+	}
+	for _, tc := range t3Cases {
+		if got := NormalizeAppName(tc.proc, tc.path); got != "T3 Code" {
+			t.Fatalf("NormalizeAppName(%q, %q) = %q, want T3 Code", tc.proc, tc.path, got)
+		}
+	}
 
 	if !MatchTargetChain([]string{"ISP-US", "ISP"}, "ISP") || !MatchTargetChain([]string{"isp-jp"}, "ISP") {
 		t.Fatal("expected ISP chain match")

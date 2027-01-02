@@ -7,24 +7,87 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
 
 type AntigravityProvider struct {
-	baseDir string
-	cache   *fileParseCache
+	baseDir   string
+	extraDirs []string
+	autoT3    bool
+	cache     *fileParseCache
 }
 
 func NewAntigravityProvider(baseDir string) *AntigravityProvider {
-	if baseDir == "" {
-		if env := strings.TrimSpace(os.Getenv("ANTIGRAVITY_DIR")); env != "" {
-			baseDir = env
-		} else if h, err := os.UserHomeDir(); err == nil {
-			baseDir = filepath.Join(h, ".gemini", "antigravity")
+	if baseDir != "" {
+		return &AntigravityProvider{baseDir: baseDir, autoT3: false, cache: newFileParseCache()}
+	}
+	resolved := ""
+	if env := strings.TrimSpace(os.Getenv("ANTIGRAVITY_DIR")); env != "" {
+		resolved = env
+	} else if h, err := os.UserHomeDir(); err == nil {
+		resolved = filepath.Join(h, ".gemini", "antigravity")
+	}
+	return &AntigravityProvider{baseDir: resolved, autoT3: true, cache: newFileParseCache()}
+}
+
+// NewAntigravityProviderWithDirs constructs a provider scanning explicit roots only (no host auto-discovery).
+func NewAntigravityProviderWithDirs(dirs ...string) *AntigravityProvider {
+	var clean []string
+	for _, d := range dirs {
+		if strings.TrimSpace(d) != "" {
+			clean = append(clean, d)
 		}
 	}
-	return &AntigravityProvider{baseDir: baseDir, cache: newFileParseCache()}
+	var base string
+	var extra []string
+	if len(clean) > 0 {
+		base = clean[0]
+		extra = clean[1:]
+	}
+	return &AntigravityProvider{baseDir: base, extraDirs: extra, autoT3: false, cache: newFileParseCache()}
+}
+
+func (p *AntigravityProvider) resolvedBaseDirs() []string {
+	seen := make(map[string]bool)
+	var out []string
+	add := func(dir string) {
+		d := strings.TrimSpace(dir)
+		if d == "" {
+			return
+		}
+		d = filepath.Clean(d)
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+
+	add(p.baseDir)
+	for _, d := range p.extraDirs {
+		add(d)
+	}
+	if p.autoT3 {
+		t3Home := strings.TrimSpace(os.Getenv("T3CODE_HOME"))
+		if t3Home == "" {
+			if h, err := os.UserHomeDir(); err == nil && h != "" {
+				t3Home = filepath.Join(h, ".t3")
+			}
+		}
+		if t3Home != "" {
+			pattern := filepath.Join(t3Home, "userdata", "providers", "antigravity", "*", "antigravity-acp")
+			if matches, err := filepath.Glob(pattern); err == nil {
+				sort.Strings(matches)
+				for _, m := range matches {
+					if info, err := os.Stat(m); err == nil && info.IsDir() {
+						add(m)
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 func (p *AntigravityProvider) ID() string   { return "antigravity" }
@@ -36,12 +99,12 @@ type agSummaryMeta struct {
 	LastModified string
 }
 
-func (p *AntigravityProvider) loadSummaryMap() map[string]agSummaryMeta {
+func (p *AntigravityProvider) loadSummaryMapForDir(dir string) map[string]agSummaryMeta {
 	out := make(map[string]agSummaryMeta)
-	if p.baseDir == "" {
+	if dir == "" {
 		return out
 	}
-	dbPath := filepath.Join(p.baseDir, "conversation_summaries.db")
+	dbPath := filepath.Join(dir, "conversation_summaries.db")
 	if _, err := os.Stat(dbPath); err != nil {
 		return out
 	}
@@ -86,39 +149,78 @@ func extractFirstWorkspace(raw string) string {
 	return strings.TrimSpace(s)
 }
 
+type agDiscoveredCandidate struct {
+	file    DiscoveredFile
+	modNano int64
+	size    int64
+}
+
 func (p *AntigravityProvider) DiscoverFiles() ([]DiscoveredFile, error) {
-	if p.baseDir == "" {
+	dirs := p.resolvedBaseDirs()
+	if len(dirs) == 0 {
 		return []DiscoveredFile{}, nil
 	}
-	brainDir := filepath.Join(p.baseDir, "brain")
-	entries, err := os.ReadDir(brainDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []DiscoveredFile{}, nil
+	bySession := make(map[string]agDiscoveredCandidate)
+	for _, dir := range dirs {
+		brainDir := filepath.Join(dir, "brain")
+		entries, err := os.ReadDir(brainDir)
+		if err != nil {
+			continue
 		}
-		return nil, err
+		summaries := p.loadSummaryMapForDir(dir)
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			convID := entry.Name()
+			trPath := filepath.Join(brainDir, convID, ".system_generated", "logs", "transcript.jsonl")
+			info, err := os.Stat(trPath)
+			if err != nil {
+				continue
+			}
+			meta := summaries[convID]
+			cand := agDiscoveredCandidate{
+				file: DiscoveredFile{
+					Provider:     p.ID(),
+					ProviderName: p.Name(),
+					SessionID:    convID,
+					Title:        meta.Title,
+					Cwd:          meta.WorkspaceURI,
+					DefaultModel: "gemini",
+					Path:         trPath,
+				},
+				modNano: info.ModTime().UnixNano(),
+				size:    info.Size(),
+			}
+			if prev, ok := bySession[convID]; !ok {
+				bySession[convID] = cand
+			} else if cand.modNano > prev.modNano || (cand.modNano == prev.modNano && cand.size > prev.size) {
+				if cand.file.Title == "" {
+					cand.file.Title = prev.file.Title
+				}
+				if cand.file.Cwd == "" {
+					cand.file.Cwd = prev.file.Cwd
+				}
+				bySession[convID] = cand
+			} else {
+				if prev.file.Title == "" {
+					prev.file.Title = cand.file.Title
+				}
+				if prev.file.Cwd == "" {
+					prev.file.Cwd = cand.file.Cwd
+				}
+				bySession[convID] = prev
+			}
+		}
 	}
-	summaries := p.loadSummaryMap()
-	var out []DiscoveredFile
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		convID := entry.Name()
-		trPath := filepath.Join(brainDir, convID, ".system_generated", "logs", "transcript.jsonl")
-		if _, err := os.Stat(trPath); err != nil {
-			continue
-		}
-		meta := summaries[convID]
-		out = append(out, DiscoveredFile{
-			Provider:     p.ID(),
-			ProviderName: p.Name(),
-			SessionID:    convID,
-			Title:        meta.Title,
-			Cwd:          meta.WorkspaceURI,
-			DefaultModel: "gemini",
-			Path:         trPath,
-		})
+	ids := make([]string, 0, len(bySession))
+	for id := range bySession {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]DiscoveredFile, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, bySession[id].file)
 	}
 	return out, nil
 }

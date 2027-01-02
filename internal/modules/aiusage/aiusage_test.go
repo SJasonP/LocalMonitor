@@ -297,3 +297,73 @@ func TestIncrementalScannerHeatmapAndDetail(t *testing.T) {
 		t.Fatalf("unexpected detail breakdown: by_model=%+v timeline=%+v", detail.ByModel, detail.Timeline)
 	}
 }
+
+func writeAGTranscript(t *testing.T, root, convID, body string, modTime time.Time) string {
+	t.Helper()
+	logDir := filepath.Join(root, "brain", convID, ".system_generated", "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(logDir, "transcript.jsonl")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, modTime, modTime); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestAntigravityMultiRootT3DiscoveryAndDedup(t *testing.T) {
+	nativeRoot := t.TempDir()
+	t3Root := t.TempDir()
+
+	tOld := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+	tNew := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+
+	writeAGTranscript(t, nativeRoot, "sess-native",
+		`{"type":"USER_INPUT","created_at":"2027-01-02T10:00:00Z","content":"native only"}`+"\n"+
+			`{"type":"MODEL_RESPONSE","created_at":"2027-01-02T10:01:00Z","model":"gemini-2.5-pro","input_tokens":100,"cache_read_tokens":0,"output_tokens":50}`+"\n",
+		tOld)
+	writeAGTranscript(t, t3Root, "sess-t3",
+		`{"type":"USER_INPUT","created_at":"2027-01-02T11:00:00Z","content":"t3 only"}`+"\n"+
+			`{"type":"MODEL_RESPONSE","created_at":"2027-01-02T11:01:00Z","model":"gemini-2.5-pro","input_tokens":200,"cache_read_tokens":0,"output_tokens":100}`+"\n",
+		tOld)
+
+	// Duplicate session ID present in both roots; t3Root has newer mtime and higher token count.
+	writeAGTranscript(t, nativeRoot, "sess-dup",
+		`{"type":"USER_INPUT","created_at":"2027-01-02T10:00:00Z","content":"dup old"}`+"\n"+
+			`{"type":"MODEL_RESPONSE","created_at":"2027-01-02T10:01:00Z","model":"gemini-2.5-pro","input_tokens":10,"cache_read_tokens":0,"output_tokens":5}`+"\n",
+		tOld)
+	writeAGTranscript(t, t3Root, "sess-dup",
+		`{"type":"USER_INPUT","created_at":"2027-01-02T12:00:00Z","content":"dup new"}`+"\n"+
+			`{"type":"MODEL_RESPONSE","created_at":"2027-01-02T12:01:00Z","model":"gemini-2.5-pro","input_tokens":500,"cache_read_tokens":0,"output_tokens":250}`+"\n",
+		tNew)
+
+	p := NewAntigravityProviderWithDirs(nativeRoot, t3Root)
+	files, err := p.DiscoverFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 {
+		t.Fatalf("expected 3 deduplicated files, got %d: %+v", len(files), files)
+	}
+
+	sessions, err := p.Scan(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]SessionUsage, len(sessions))
+	for _, s := range sessions {
+		byID[s.SessionID] = s
+	}
+	if len(byID) != 3 {
+		t.Fatalf("expected 3 unique sessions, got %d", len(byID))
+	}
+	if byID["sess-native"].TotalTokens != 150 || byID["sess-t3"].TotalTokens != 300 {
+		t.Fatalf("unexpected tokens: native=%d t3=%d", byID["sess-native"].TotalTokens, byID["sess-t3"].TotalTokens)
+	}
+	if byID["sess-dup"].TotalTokens != 750 || byID["sess-dup"].Title != "dup new" {
+		t.Fatalf("expected newer t3 transcript to win for sess-dup, got tokens=%d title=%q", byID["sess-dup"].TotalTokens, byID["sess-dup"].Title)
+	}
+}
