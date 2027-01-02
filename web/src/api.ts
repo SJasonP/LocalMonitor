@@ -284,6 +284,25 @@ export interface StorageCompactResult {
   after_bytes: number;
 }
 
+export interface UpdateStatus {
+  enabled: boolean;
+  disabled_by_flag: boolean;
+  is_git_repo: boolean;
+  branch: string;
+  upstream: string;
+  current_commit: string;
+  remote_commit: string;
+  behind_count: number;
+  ahead_count: number;
+  dirty: boolean;
+  state: 'idle' | 'checking' | 'updating' | 'up_to_date' | 'available' | 'restarting' | 'skipped' | 'error';
+  reason_code: string;
+  message: string;
+  last_checked_at: string;
+  last_updated_at: string;
+  last_error: string;
+}
+
 export interface SettingsData {
   config: {
     target_chain: string;
@@ -291,6 +310,7 @@ export interface SettingsData {
     monthly_cap_gb: number;
     monthly_target_gb: number;
     connection_retention_days: number;
+    auto_update: boolean;
   };
   cycle: { start_date: string; end_date: string };
   cycle_offset: { offset_gb: number; note: string };
@@ -544,6 +564,9 @@ export const api = {
   saveSettings: (payload: Record<string, unknown>) => postJson<SettingsData>('/api/settings', payload),
   compactStorage: () =>
     postJson<{ ok: boolean; result: StorageCompactResult; storage: StorageStats }>('/api/storage/compact', {}),
+  fetchUpdateStatus: () => getJson<UpdateStatus>('/api/system/update'),
+  triggerUpdateCheck: (apply = true) =>
+    postJson<{ ok: boolean; status: UpdateStatus }>('/api/system/update/check', { apply }),
   buildExportUrl: (kind: string, range: string, scope: string, groupRoot: boolean) => {
     const url = new URL('/api/export.csv', window.location.origin);
     url.searchParams.set('kind', kind);

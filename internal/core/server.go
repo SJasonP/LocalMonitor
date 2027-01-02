@@ -97,12 +97,35 @@ func WriteError(w http.ResponseWriter, status int, msg string) {
 	WriteJSON(w, status, map[string]string{"error": msg})
 }
 
-func NewHTTPServer(addr string, registry *Registry, webFS fs.FS) *http.Server {
+func NewHTTPServer(addr string, registry *Registry, webFS fs.FS, updater *Updater) *http.Server {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/modules", func(w http.ResponseWriter, _ *http.Request) {
 		WriteJSON(w, http.StatusOK, map[string]any{"modules": registry.Snapshot()})
 	})
+
+	if updater != nil {
+		mux.HandleFunc("GET /api/system/update", func(w http.ResponseWriter, _ *http.Request) {
+			WriteJSON(w, http.StatusOK, updater.Status())
+		})
+		mux.HandleFunc("POST /api/system/update/check", func(w http.ResponseWriter, r *http.Request) {
+			defer r.Body.Close()
+			apply := true
+			var body struct {
+				Apply *bool `json:"apply"`
+			}
+			if r.Body != nil {
+				if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err == nil && body.Apply != nil {
+					apply = *body.Apply
+				}
+			}
+			st := updater.CheckAndApply(r.Context(), apply)
+			WriteJSON(w, http.StatusOK, map[string]any{
+				"ok":     st.State != "error",
+				"status": st,
+			})
+		})
+	}
 
 	registry.MountAll(mux)
 

@@ -33,6 +33,13 @@ cat > "${PLIST_PATH}" <<EOF
   </array>
   <key>WorkingDirectory</key>
   <string>${PROJECT_DIR}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${PATH}:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin</string>
+    <key>LOCALMONITOR_MANAGED_SERVICE</key>
+    <string>launchd</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

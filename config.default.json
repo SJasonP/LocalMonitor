@@ -4,6 +4,7 @@
   "poll_interval_sec": 1.0,
   "flush_interval_sec": 3.0,
   "connection_retention_days": 3,
+  "auto_update": true,
   "target_chain": "PROXY",
   "monthly_cap_gb": 100.0,
   "monthly_target_gb": 90.0,

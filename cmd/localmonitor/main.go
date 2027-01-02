@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -43,8 +44,14 @@ func resolveProjectDir(flagDir string) string {
 	return "."
 }
 
+func envTruthy(v string) bool {
+	s := strings.ToLower(strings.TrimSpace(v))
+	return s == "1" || s == "true" || s == "yes"
+}
+
 func main() {
 	dirFlag := flag.String("dir", "", "project root directory (defaults to CWD or binary parent)")
+	noUpdateFlag := flag.Bool("no-update", false, "disable automatic git source updates")
 	flag.Parse()
 
 	projectDir := resolveProjectDir(*dirFlag)
@@ -62,7 +69,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to open sqlite db %s: %v", dbPath, err)
 	}
-	defer db.Close()
 
 	registry := core.NewRegistry()
 	clashMod, err := clash.NewModule(db, cfgStore)
@@ -87,8 +93,19 @@ func main() {
 	defer stop()
 
 	if err := registry.StartAll(ctx); err != nil {
+		_ = db.Close()
 		log.Fatalf("failed to start modules: %v", err)
 	}
+
+	disabledByFlag := *noUpdateFlag || envTruthy(os.Getenv("LOCALMONITOR_NO_AUTO_UPDATE"))
+	restartCh := make(chan string, 1)
+	updater := core.NewUpdater(projectDir, cfgStore, disabledByFlag, func(exe string) {
+		select {
+		case restartCh <- exe:
+		default:
+		}
+	})
+	updater.Start(ctx)
 
 	webFS, err := web.DistFS()
 	if err != nil {
@@ -96,7 +113,7 @@ func main() {
 	}
 
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
-	srv := core.NewHTTPServer(addr, registry, webFS)
+	srv := core.NewHTTPServer(addr, registry, webFS, updater)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -106,9 +123,12 @@ func main() {
 		}
 	}()
 
+	var restartExe string
 	select {
 	case <-ctx.Done():
 		log.Println("Shutting down LocalMonitor...")
+	case restartExe = <-restartCh:
+		log.Printf("Applying update restart via %s...", restartExe)
 	case err := <-errCh:
 		log.Printf("HTTP server error: %v", err)
 	}
@@ -117,5 +137,12 @@ func main() {
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
 	registry.StopAll(shutdownCtx)
+	_ = db.Close()
+
+	if restartExe != "" {
+		if err := core.RestartAfterUpdate(restartExe, os.Args); err != nil {
+			log.Printf("updater: restart failed: %v", err)
+		}
+	}
 	log.Println("LocalMonitor exited cleanly")
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import { api, formatBytes, type StorageStats } from '../api';
+import { api, formatBytes, type StorageStats, type UpdateStatus } from '../api';
 import { useI18n } from '../i18n';
 
 interface SettingsModalProps {
@@ -24,11 +24,14 @@ export function SettingsModal({
   const [capGb, setCapGb] = useState(100);
   const [targetGb, setTargetGb] = useState(90);
   const [retentionDays, setRetentionDays] = useState(3);
+  const [autoUpdate, setAutoUpdate] = useState(true);
   const [offsetGb, setOffsetGb] = useState(0);
   const [offsetNote, setOffsetNote] = useState('');
   const [cycleHint, setCycleHint] = useState('');
   const [storage, setStorage] = useState<StorageStats | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [compacting, setCompacting] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [autoRef, setAutoRef] = useState(autoRefresh);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -36,23 +39,59 @@ export function SettingsModal({
     if (!open) return;
     setMsg(null);
     setAutoRef(autoRefresh);
-    api
-      .fetchSettings()
-      .then((data) => {
+    Promise.all([api.fetchSettings(), api.fetchUpdateStatus().catch(() => null)])
+      .then(([data, upd]) => {
         setTargetChain(data.config.target_chain || 'PROXY');
         setResetDay(data.config.billing_reset_day || 1);
         setCapGb(data.config.monthly_cap_gb || 100);
         setTargetGb(data.config.monthly_target_gb || 90);
         setRetentionDays(data.config.connection_retention_days ?? 3);
+        setAutoUpdate(data.config.auto_update ?? true);
         setOffsetGb(data.cycle_offset?.offset_gb || 0);
         setOffsetNote(data.cycle_offset?.note || '');
         setStorage(data.storage ?? null);
+        setUpdateStatus(upd);
         setCycleHint(t('set.offsetHint', { start: data.cycle.start_date, end: data.cycle.end_date }));
       })
       .catch((err) => setMsg({ text: t('set.loadErr', { msg: err.message }), ok: false }));
   }, [open, autoRefresh, t]);
 
   if (!open) return null;
+
+  function describeUpdateStatus(st: UpdateStatus): string {
+    if (st.disabled_by_flag) return t('set.updateDisabledFlag');
+    if (st.state === 'restarting') return t('set.updateRestarting', { commit: st.remote_commit || st.current_commit });
+    if (st.state === 'up_to_date') return t('set.updateUpToDate');
+    if (st.state === 'error') return t('set.updateErr', { msg: st.last_error || st.message });
+    if (st.reason_code === 'dirty_worktree') return t('set.updateSkippedDirty');
+    if (st.reason_code === 'diverged') return t('set.updateSkippedDiverged', { ahead: st.ahead_count });
+    if (st.reason_code === 'not_git_repo') return t('set.updateSkippedNotGit');
+    if (st.reason_code === 'no_upstream') return t('set.updateSkippedNoUpstream');
+    if (st.reason_code === 'detached_head') return t('set.updateSkippedDetached');
+    if (st.state === 'checking' || st.state === 'updating') return t('set.updateChecking');
+    return '';
+  }
+
+  async function handleCheckUpdate() {
+    setCheckingUpdate(true);
+    setMsg(null);
+    try {
+      const resp = await api.triggerUpdateCheck(true);
+      setUpdateStatus(resp.status);
+      const text = describeUpdateStatus(resp.status) || resp.status.message || t('set.updateUpToDate');
+      setMsg({ text, ok: resp.ok && resp.status.state !== 'error' });
+      if (resp.status.state === 'restarting') {
+        setTimeout(() => window.location.reload(), 3500);
+      }
+    } catch (err) {
+      setMsg({
+        text: t('set.updateErr', { msg: err instanceof Error ? err.message : String(err) }),
+        ok: false,
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
 
   async function handleCompact() {
     setCompacting(true);
@@ -88,6 +127,7 @@ export function SettingsModal({
         monthly_cap_gb: Number(capGb),
         monthly_target_gb: Number(targetGb),
         connection_retention_days: Number(retentionDays),
+        auto_update: autoUpdate,
         offset_gb: Number(offsetGb || 0),
         offset_note: offsetNote.trim(),
       });
@@ -99,6 +139,12 @@ export function SettingsModal({
       setMsg({ text: err instanceof Error ? err.message : t('set.saveErr'), ok: false });
     }
   }
+
+  const updateMetaText =
+    updateStatus && updateStatus.is_git_repo && updateStatus.current_commit
+      ? t('set.updateMeta', { branch: updateStatus.branch || 'HEAD', commit: updateStatus.current_commit })
+      : '';
+  const updateSummaryText = updateStatus ? describeUpdateStatus(updateStatus) : '';
 
   return (
     <>
@@ -188,6 +234,42 @@ export function SettingsModal({
                 </button>
               </div>
             )}
+            <div
+              className="field field-full"
+              style={{
+                border: '1px solid var(--border)',
+                background: 'var(--surface-alt)',
+                borderRadius: 10,
+                padding: '10px 12px',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <span>{t('set.autoUpdateTitle')}</span>
+                  <small className="muted">
+                    {[updateMetaText, updateSummaryText].filter(Boolean).join(' · ')}
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  disabled={checkingUpdate}
+                  onClick={handleCheckUpdate}
+                >
+                  {checkingUpdate ? t('set.updateChecking') : t('set.updateCheckBtn')}
+                </button>
+              </div>
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={autoUpdate}
+                  disabled={Boolean(updateStatus?.disabled_by_flag)}
+                  onChange={(e) => setAutoUpdate(e.target.checked)}
+                />
+                <span>{t('set.autoUpdateToggle')}</span>
+              </label>
+            </div>
           </div>
           {msg && <div className={`modal-msg${msg.ok ? ' ok' : ''}`}>{msg.text}</div>}
           <div className="modal-foot">

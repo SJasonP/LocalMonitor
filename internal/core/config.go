@@ -25,6 +25,7 @@ type Config struct {
 	PollIntervalSec         float64 `json:"poll_interval_sec"`
 	FlushIntervalSec        float64 `json:"flush_interval_sec"`
 	ConnectionRetentionDays int     `json:"connection_retention_days"`
+	AutoUpdate              bool    `json:"auto_update"`
 	MihomoUnixSocket        string  `json:"mihomo_unix_socket"`
 	MihomoHTTPURL           string  `json:"mihomo_http_url"`
 	MihomoSecret            string  `json:"mihomo_secret"`
@@ -41,6 +42,7 @@ func DefaultConfig() Config {
 		PollIntervalSec:         1.0,
 		FlushIntervalSec:        3.0,
 		ConnectionRetentionDays: 3,
+		AutoUpdate:              true,
 	}
 }
 
@@ -136,6 +138,12 @@ func (s *ConfigStore) Update(updates map[string]any) (Config, error) {
 				return Config{}, errors.New("connection_retention_days 必须在 0 到 365 之间")
 			}
 			clean[k] = days
+		case "auto_update":
+			b, ok := v.(bool)
+			if !ok {
+				return Config{}, errors.New("auto_update 必须为布尔值")
+			}
+			clean[k] = b
 		case "mihomo_unix_socket", "mihomo_http_url", "mihomo_secret":
 			clean[k] = strings.TrimSpace(fmt.Sprint(v))
 		}
